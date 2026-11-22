@@ -87,6 +87,7 @@
       <div><label for="fStart">البداية</label><input type="time" id="fStart"></div>
       <div><label for="fEnd">النهاية</label><input type="time" id="fEnd"></div>
     </div>
+    <div id="wfCmp" hidden></div>
     <label for="fBrk">استراحة بالدقائق (اختياري)</label>
     <input type="number" id="fBrk" inputmode="numeric" min="0" placeholder="0">
     <div class="info" id="fDur"></div>
@@ -222,6 +223,7 @@
         <div class="hint">اسحب لتجد الحجم المناسب؛ التغيير يظهر مباشرة في كل التطبيق</div>
       </div>
       <div class="rb"><span class="t">اهتزاز خفيف<small>عند الدخول والخروج واستلام الدفعة</small></span><input type="checkbox" id="hpChk"></div>
+      <div class="rb"><span class="t">السحب بين التبويبات<small>اسحب يمينًا أو يسارًا للتنقل بين السجلات والتقويم والملخص</small></span><input type="checkbox" id="swChk"></div>
       <div class="fld" style="border-top:1px solid var(--bd);padding-top:10px"><label>الحركات</label><div class="seg" id="moSeg"><button data-v="2" type="button">كاملة</button><button data-v="1" type="button">خفيفة</button><button data-v="0" type="button">إيقاف</button></div><div class="hint">تُطفأ تلقائيًا إذا فعّلت تقليل الحركة في النظام</div></div>
       <button class="rb" id="fsReset" type="button"><span class="t">الحجم الافتراضي (100%)</span></button>
     <div id="icBox">

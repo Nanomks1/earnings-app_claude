@@ -27,7 +27,7 @@ const SETTINGS = {
   secure: { def: false, fix: v => v === true }
 };
 // تفضيلات الجهاز التي تدخل النسخة الاحتياطية (مظهر الودجت، شكل الأيقونة، خيار التفصيل في المشاركة)
-const PREFS_DEF = () => ({ wg: { bg: 0, fg: 0, ic: 0, label: true, on: true, total: true }, ic: { style: 'a', follow: true }, sd: true, mo: 2, hp: true, sh: {} });
+const PREFS_DEF = () => ({ wg: { bg: 0, fg: 0, ic: 0, label: true, on: true, total: true }, ic: { style: 'a', follow: true }, sd: true, mo: 2, hp: true, sw: true, sh: {} });
 const inSet = (v, a) => a.includes(Number(v)) ? Number(v) : 0;
 function normPrefs(p) {
   const o = PREFS_DEF(); if (!p || typeof p !== 'object') return o;
@@ -37,6 +37,7 @@ function normPrefs(p) {
   o.sd = p.sd !== false;
   o.mo = [0, 1, 2].includes(Number(p.mo)) ? Number(p.mo) : 2;
   o.hp = p.hp !== false;
+  o.sw = p.sw !== false;
   o.sh = {}; if (p.sh && typeof p.sh === 'object') Object.keys(p.sh).slice(0, 12).forEach(k => { if (p.sh[k] === true) o.sh[k.slice(0, 40)] = true; });
   return o;
 }
@@ -944,6 +945,37 @@ $('tabList').onclick = () => setView('list');
 $('tabArc').onclick = () => setView('arc'); $('tabCal').onclick = () => setView('cal');
 $('tabSum').onclick = () => setView('sum'); $('tabJobs').onclick = () => setView('jobs');
 
+// ---------- السحب الجانبي بين التبويبات ----------
+(() => {
+  let sx = 0, sy = 0, t0 = 0, ok = false;
+  const order = () => ['list', 'cal', 'arc', 'sum', 'jobs'].filter(v => v !== 'jobs' || !$('tabJobs').hidden);
+  const sideScroll = el => { // عنصر يتحرك أفقيًا أو حقل إدخال: لا نلتقط السحب فوقه
+    for (; el && el !== document.body; el = el.parentElement) {
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return true;
+      const o = getComputedStyle(el).overflowX;
+      if ((o === 'auto' || o === 'scroll') && el.scrollWidth > el.clientWidth + 2) return true;
+    }
+    return false;
+  };
+  document.addEventListener('touchstart', e => {
+    ok = false;
+    if (state.prefs.sw === false || e.touches.length !== 1) return;
+    if (!$('lock').hidden || document.querySelector('dialog[open]')) return;
+    const t = e.touches[0];
+    if (t.clientX < 24 || t.clientX > window.innerWidth - 24) return; // حافة الشاشة لإيماءة الرجوع
+    if (sideScroll(e.target)) return;
+    sx = t.clientX; sy = t.clientY; t0 = Date.now(); ok = true;
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (!ok) return; ok = false;
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Date.now() - t0 > 800 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+    const o = order(), i = o.indexOf(view), n = i + (dx > 0 ? 1 : -1); // السحب نحو اليمين = التبويب التالي (اتجاه RTL)
+    if (i < 0 || n < 0 || n >= o.length) return;
+    setView(o[n]);
+  }, { passive: true });
+})();
+
 // ---------- التقويم الشهري وتقرير PDF ----------
 let calM = today().slice(0, 7), calDay = '';
 const CAL_WD = ['إث', 'ثل', 'أر', 'خم', 'جم', 'سب', 'أح'];
@@ -1190,6 +1222,7 @@ function openForm(m, item, pre) {
   updDur();
   if (item && m === 'work' && !item.start) $('fDur').textContent = 'المدة المسجلة: ' + fmtDur(item.mins) + ' — أدخل البداية والنهاية لتعديلها';
   $('form').showModal();
+  wfCmpShow();
 }
 $('addWork').onclick = () => openForm('work');
 $('addRemote').onclick = () => openForm('remote');
@@ -1563,7 +1596,7 @@ $('mHome').onclick = e => { const b = e.target.closest('[data-go]'); if (b) mGo(
 $('menuBtn').onclick = () => {
   mGo('');
   $('srchChk').checked = state.search !== false; $('cur').value = state.currency; $('rate').value = state.rate; $('auto').checked = state.auto; $('forgetH').value = state.forgetH;
-  $('hpChk').checked = state.prefs.hp; playIn($('list')); updFs(); updMo(); updFont(); updLk(); $('secChk').checked = !!state.secure; purgeTrash(); updTrashLabel(); updIc(); updWg(); updPinLabel(); $('bioRow').hidden = !bioOk; $('bioChk').checked = !!state.bio; updBkWhere(); updEnc(); buildSwatches(); showVer(); $('menu').showModal();
+  $('hpChk').checked = state.prefs.hp; $('swChk').checked = state.prefs.sw !== false; playIn($('list')); updFs(); updMo(); updFont(); updLk(); $('secChk').checked = !!state.secure; purgeTrash(); updTrashLabel(); updIc(); updWg(); updPinLabel(); $('bioRow').hidden = !bioOk; $('bioChk').checked = !!state.bio; updBkWhere(); updEnc(); buildSwatches(); showVer(); $('menu').showModal();
 };
 async function showVer() { // رقم النسخة من التطبيق نفسه (يتغير مع كل بناء)
   const A = plugin('App'); if (!A || !A.getInfo) return;
@@ -1689,6 +1722,7 @@ $('fsRange').oninput = () => {
 $('fsRange').onchange = () => savePrefs();
 const updMo = () => [...$('moSeg').children].forEach(b => b.classList.toggle('on', +b.dataset.v === state.prefs.mo));
 $('hpChk').onchange = () => { state.prefs.hp = $('hpChk').checked; savePrefs(); buzz(20); };
+$('swChk').onchange = () => { state.prefs.sw = $('swChk').checked; savePrefs(); };
 $('moSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; state.prefs.mo = +b.dataset.v; document.documentElement.dataset.mo = state.prefs.mo; updMo(); savePrefs(); };
 $('fsReset').onclick = () => { state.fsv = 100; applyTheme(); updFs(); savePrefs(); };
 
@@ -2269,6 +2303,42 @@ async function wfArrival(tsIn) { // الفترة التي تشمل لحظة ال
   const x = wfCover(c.all, tsIn);
   return x && tsIn - x.s > WF_GAP ? x : null;
 }
+// ---------- مقارنة الواي فاي داخل نافذة تسجيل الخروج ----------
+let wfCmpTok = 0;
+const wfMin = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+function wfCmpSel() { // يضيء الخيار المطابق لقيمة الحقل الحالية
+  document.querySelectorAll('#wfCmp [data-wfc]').forEach(b => {
+    const on = $(b.dataset.wff === 's' ? 'fStart' : 'fEnd').value === b.dataset.wfc;
+    b.style.borderColor = on ? 'var(--pri)' : 'var(--bd)'; b.style.background = on ? 'var(--card2)' : 'transparent'; b.style.fontWeight = on ? 700 : 500;
+  });
+}
+async function wfCmpShow() {
+  const box = $('wfCmp'); box.hidden = true; box.innerHTML = '';
+  const tok = ++wfCmpTok;
+  if (!fromShift || mode !== 'work' || editing || !state.open) return;
+  const c = await wfCtx(); if (!c || tok !== wfCmpTok || !$('form').open || !state.open) return;
+  const o = state.open, st = new Date(o.date + 'T' + o.start).getTime(); if (isNaN(st)) return;
+  const S = c.all.filter(x => x.s < c.now && (x.open || (x.e != null && x.e > st)));
+  if (!S.length) return;
+  const first = S[0], last = S[S.length - 1], fs = $('fStart').value, fe = $('fEnd').value;
+  const chip = (f, v, l) => '<button type="button" data-wff="' + f + '" data-wfc="' + v + '" style="flex:1;min-height:44px;border-radius:12px;border:1px solid var(--bd);background:transparent;color:inherit">' + l + '<br><span dir="ltr">' + v + '</span></button>';
+  const row = (ttl, a, b, note) => '<div style="margin:8px 0 3px;color:var(--mut);font-size:calc(13px*var(--fs,1))">' + ttl + '</div><div style="display:flex;gap:8px">' + a + b + '</div><div style="color:var(--mut);font-size:calc(12px*var(--fs,1));margin-top:3px">' + note + '</div>';
+  let h = '';
+  if (fs && wfYMD(first.s) === o.date && Math.abs(first.s - st) > WF_GAP) {
+    const d = Math.round((first.s - st) / 60000);
+    h += row('الدخول', chip('s', fs, 'يدوي'), chip('s', wfHM(first.s), 'واي فاي'), d > 0 ? 'الواي فاي بدأ بعد دخولك بـ ' + esc(fmtDur(d)) + '. يبقى اليدوي.' : 'وصلتَ إلى شبكة العمل قبل دخولك بـ ' + esc(fmtDur(-d)) + '.');
+  }
+  if (!last.open && last.e != null && last.e > st && last.e - st < 864e5) {
+    const ev = wfHM(last.e); let d = null;
+    if (fe) { d = wfMin(fe) - wfMin(ev); if (d > 720) d -= 1440; if (d < -720) d += 1440; }
+    if (d === null || Math.abs(d) > 10) h += row('الخروج', fe ? chip('e', fe, 'الآن') : '', chip('e', ev, 'واي فاي'), d === null ? 'خرجتَ من شبكة العمل الساعة ' + ev + '.' : d > 0 ? 'خرجتَ من شبكة العمل قبل ' + esc(fmtDur(d)) + '.' : 'خروج الواي فاي بعد الوقت المدخل بـ ' + esc(fmtDur(-d)) + '.');
+  }
+  if (!h) return;
+  box.innerHTML = '<div style="margin:8px 0;padding:8px 10px;border-radius:12px;background:var(--card2)"><div style="font-weight:700">مقارنة بالواي فاي</div>' + h + '</div>';
+  box.hidden = false; wfCmpSel();
+}
+$('wfCmp').onclick = e => { const b = e.target.closest('[data-wfc]'); if (!b) return; $(b.dataset.wff === 's' ? 'fStart' : 'fEnd').value = b.dataset.wfc; updDur(); wfCmpSel(); };
+['fStart', 'fEnd'].forEach(id => $(id).addEventListener('input', wfCmpSel));
 async function wfOpenCheck() { // عند فتح التطبيق: دخول متأخر (مثلًا من الودجت) أو نسيان الخروج
   if (!state.open || wfChk || !nplug('WifiTrack')) return;
   wfChk = true;
