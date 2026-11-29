@@ -19,7 +19,7 @@
   const wageParts = () => {
     const tot = {}, rem = {}, ok = new Set(), grp = {}, all = allItems();
     all.forEach(i => { if (i.type === 'work' && !i.remote) tot[i.date] = round2((tot[i.date] || 0) + i.amount); });
-    state.jobs.forEach(j => { if (j.remote && j.rid) { const g = grp[j.rid] = grp[j.rid] || { ds: new Set(), ids: [] }; g.ds.add(j.date); g.ids.push(j.id); } });
+    allJobs().forEach(j => { if (j.remote && j.rid) { const g = grp[j.rid] = grp[j.rid] || { ds: new Set(), ids: [] }; g.ds.add(j.date); g.ids.push(j.id); } });
     all.forEach(i => {
       const g = grp[i.id];
       if (i.type !== 'work' || !i.remote || !g || g.ds.size !== 1) return;
@@ -35,21 +35,20 @@
   let editId = 0, showDays = 31, query = '', jv = 'list', per = 'a', scope = 'cur', renKind = '', renKey = '';
   const remSel = new Set(), openB = new Set();
 
-  // ---------- الدفعة الحالية والدفعات السابقة (عرض فقط؛ البيانات تبقى في قائمة واحدة) ----------
-  // حدّ كل دفعة مؤرشفة = آخر تاريخ في سجلاتها؛ العنصر يتبع أول دفعة يقع تاريخه عند حدّها أو قبله، وما بعد آخر حدّ هو الدفعة الحالية.
-  function bounds() {
-    let prev = ''; const list = [];
-    (state.archive || []).forEach(a => {
-      const ds = (a.items || []).map(i => i.date).filter(Boolean); if (!ds.length) return;
-      const mx = ds.reduce((m, d) => (d > m ? d : m), '');
-      if (mx > prev) { list.push({ id: a.id, end: mx }); prev = mx; }
-    });
-    return { list, last: prev };
-  }
-  const inScope = (d, B) => scope === 'all' || !B.list.length || ((d > B.last) === (scope === 'cur'));
-  const scoped = () => { const B = bounds(); return state.jobs.filter(j => inScope(j.date, B)); };
+  // ---------- الدفعة الحالية والدفعات السابقة ----------
+  // عناصر الدفعة الحالية في state.jobs، وعناصر كل دفعة سابقة داخل أرشيفها (a.jobs) وتنتقل معها عند استلام الدفعة.
+  const archJ = () => state.archive.flatMap(a => a.jobs || []);
+  const hasArc = () => state.archive.some(a => a.jobs && a.jobs.length);
+  const scoped = () => scope === 'all' ? allJobs() : scope === 'prev' ? archJ() : state.jobs;
+  const scopedItems = () => scope === 'all' ? allItems() : scope === 'prev' ? state.archive.flatMap(a => a.items) : state.items;
+  const findJ = id => {
+    const j = state.jobs.find(x => x.id === id); if (j) return { j, arr: state.jobs, a: null };
+    for (const a of state.archive) { const k = a.jobs && a.jobs.find(x => x.id === id); if (k) return { j: k, arr: a.jobs, a }; }
+    return null;
+  };
+  const putBack = (j, ab) => { const a = ab && state.archive.find(x => x.id === ab); if (a) (a.jobs = a.jobs || []).push(j); else state.jobs.push(j); };
   function renderScope() {
-    const B = bounds(), el = $('jScope'), has = !!B.last && state.jobs.some(j => j.date <= B.last);
+    const el = $('jScope'), has = hasArc();
     el.hidden = !has;
     if (!has) { scope = 'cur'; return; }
     el.innerHTML = [['cur', 'الدفعة الحالية'], ['all', 'كل شيء'], ['prev', 'دفعات سابقة']].map(p => '<button type="button" data-s="' + p[0] + '"' + (p[0] === scope ? ' class="on"' : '') + '>' + p[1] + '</button>').join('');
@@ -58,6 +57,7 @@
 
   // ---------- التبويب ----------
   function apply() { // يُستدعى من render(): إظهار التبويب أو إخفاؤه حسب الإعداد
+    pc = null;
     const o = on();
     $('tabJobs').hidden = !o;
     document.querySelector('.tabs').classList.toggle('five', o);
@@ -97,22 +97,20 @@
           '</span><span class="jp num">' + money(j.amt) + '</span></button>').join('') + '</div>';
     }).join('') };
   }
-  function batchLines(B, have) {
-    let lo = '';
-    const rows = B.list.map(b => { const l = lo; lo = b.end; return { b, js: state.jobs.filter(j => j.date <= b.end && (!l || j.date > l)) }; }).filter(r => r.js.length).reverse();
+  function batchLines(have) {
     const yr = today().slice(0, 4);
-    return rows.map(r => {
-      const ds = r.js.map(j => j.date).sort(), a = ds[0], z = ds[ds.length - 1], open = openB.has(r.b.id);
-      const rng = (a === z ? fmtNoYear(a) : fmtNoYear(a) + ' – ' + fmtNoYear(z)) + (z.slice(0, 4) !== yr ? ' ' + z.slice(0, 4) : '');
-      return '<button class="jbat' + (open ? ' open' : '') + '" type="button" data-b="' + r.b.id + '"><span class="jbt"><b><bdi dir="rtl">' + rng + '</bdi></b><small>' + r.js.length + ' عنصرًا · ' + money(sum(r.js)) + '</small></span><svg class="ic chev"><use href="#i-chev"/></svg></button>' +
-        (open ? dayCards(r.js, have, 0).html : '');
+    return state.archive.filter(a => a.jobs && a.jobs.length).reverse().map(a => {
+      const js = a.jobs, ds = js.map(j => j.date).sort(), d1 = ds[0], z = ds[ds.length - 1], open = openB.has(a.id);
+      const rng = (d1 === z ? fmtNoYear(d1) : fmtNoYear(d1) + ' – ' + fmtNoYear(z)) + (z.slice(0, 4) !== yr ? ' ' + z.slice(0, 4) : '');
+      return '<button class="jbat' + (open ? ' open' : '') + '" type="button" data-b="' + a.id + '"><span class="jbt"><b><bdi dir="rtl">' + rng + '</bdi></b><small>' + js.length + ' عنصرًا · ' + money(sum(js)) + '</small></span><svg class="ic chev"><use href="#i-chev"/></svg></button>' +
+        (open ? dayCards(js, have, 0).html : '');
     }).join('');
   }
   function renderList() {
-    const box = $('jList'), srch = cfg().sq !== false, q = srch ? k1(query) : '', have = ids(), B = bounds();
+    const box = $('jList'), srch = cfg().sq !== false, q = srch ? k1(query) : '', have = ids();
     $('jqBox').hidden = !srch; $('jqClr').hidden = !query;
-    const all = (q ? state.jobs : scoped()).filter(j => !q || k1(j.dev + ' ' + j.pr).includes(q));
-    const lines = !q && scope !== 'all' ? batchLines(B, have) : '', onlyLines = !q && scope === 'prev';
+    const all = (q ? allJobs() : scoped()).filter(j => !q || k1(j.dev + ' ' + j.pr).includes(q));
+    const lines = !q && scope !== 'all' ? batchLines(have) : '', onlyLines = !q && scope === 'prev';
     if (!all.length && !lines) {
       $('jSum').textContent = '';
       box.innerHTML = q ? emptyBox('search', 'لا توجد نتائج مطابقة.') : emptyBox('list', 'لا توجد عناصر بعد.<br>اضغط «عنصر» لتسجيل أول عنصر.');
@@ -143,7 +141,7 @@
     return () => true;
   }
   function renderStats() {
-    const box = $('jStats'), rg = inRange(per), B0 = bounds(), J = state.jobs.filter(j => inScope(j.date, B0) && rg(j.date));
+    const box = $('jStats'), rg = inRange(per), J = scoped().filter(j => rg(j.date));
     const seg = '<div class="seg" id="jPer">' + [['m', 'هذا الشهر'], ['w', '7 أيام'], ['a', 'الكل']].map(p => '<button type="button" data-p="' + p[0] + '"' + (p[0] === per ? ' class="on"' : '') + '>' + p[1] + '</button>').join('') + '</div>';
     if (!J.length) { box.innerHTML = seg + emptyBox('bars', 'لا توجد عناصر في هذه الفترة.'); return; }
     const tot = sum(J), mx = J.reduce((m, j) => Math.max(m, j.amt), 0), g = (k, v) => '<div class="jg"><small>' + k + '</small><b>' + v + '</b></div>';
@@ -163,7 +161,7 @@
         '<div class="stmm"><div><small>الثمن لكل ساعة عمل</small><b>' + (hrs > 0 ? money(round2(shopOnly / hrs)) : '—') + '</b></div>' +
         '<div><small>أفضل يوم • <bdi dir="rtl">' + fmtNoYear(best) + '</bdi></small><b>' + money(sd[best]) + '</b></div></div>';
     }
-    const plab = per === 'm' ? 'هذا الشهر' : per === 'w' ? '7 أيام' : (B0.last ? { cur: 'الدفعة الحالية', prev: 'دفعات سابقة', all: 'الكل' }[scope] : 'الكل');
+    const plab = per === 'm' ? 'هذا الشهر' : per === 'w' ? '7 أيام' : (hasArc() ? { cur: 'الدفعة الحالية', prev: 'دفعات سابقة', all: 'الكل' }[scope] : 'الكل');
     html += '<div class="jgrid"><div class="jhero"><div class="jh1"><span>مجموع العناصر</span><i>' + plab + '</i></div><div class="jh2"><b>' + num(tot) + '</b><small>' + esc((state.currency || '').trim()) + '</small></div>' +
       (wage > 0 && shop > 0 ? '<div class="jh3"><span class="p">' + num(Math.round(shop / wage * 10) / 10) + '×</span><span>العناصر مقارنة بأجر نفس الأيام</span></div>' : '') + '</div>' +
       g('العدد', J.length) + g('متوسط الثمن', money(round2(tot / J.length))) + g('الأعلى', money(mx)) + '</div>';
@@ -174,7 +172,7 @@
     }
     const remJ = J.filter(j => j.remote);
     if (remJ.length) {
-      const rw = round2(allItems().reduce((t, i) => t + (i.type === 'work' && i.remote && rg(i.date) && inScope(i.date, B0) ? i.amount : 0), 0));
+      const rw = round2(scopedItems().reduce((t, i) => t + (i.type === 'work' && i.remote && rg(i.date) ? i.amount : 0), 0));
       cmp += kv('عناصر عن بعد', money(sum(remJ))) + kv('أجور عن بعد في الفترة', money(rw));
     }
     if (cmp) html += '<div class="jbox"><div class="mh sth"><span>مقارنة بالأجر</span>' + (ratio ? '<span class="p">' + num(ratio) + '×</span>' : '') + '</div>' + cmp + '</div>';
@@ -191,7 +189,7 @@
   // ---------- الاقتراحات (من إدخالاتك السابقة) ----------
   function tally(kind) {
     const m = new Map();
-    state.jobs.forEach(j => (kind === 'd' ? [j.dev] : splitPr(j.pr)).forEach(p => {
+    allJobs().forEach(j => (kind === 'd' ? [j.dev] : splitPr(j.pr)).forEach(p => {
       if (!p) return;
       const k = k1(p), o = m.get(k) || { k, n: 0, t: 0, s: p };
       o.n++; if (j.t >= o.t) { o.t = j.t; o.s = p; }
@@ -218,7 +216,7 @@
     const dk = k1($('jDev').value), pk = prKey($('jPr').value);
     if (!dk) return;
     let best = null;
-    state.jobs.forEach(j => { if (j.id !== editId && k1(j.dev) === dk && prKey(j.pr) === pk && (!best || j.t >= best.t)) best = j; });
+    allJobs().forEach(j => { if (j.id !== editId && k1(j.dev) === dk && prKey(j.pr) === pk && (!best || j.t >= best.t)) best = j; });
     if (!best || !best.amt) return;
     b.textContent = 'آخر مرة: ' + num(best.amt); b.dataset.v = String(best.amt); b.hidden = false;
   }
@@ -236,7 +234,7 @@
 
   // ---------- نافذة الإدخال ----------
   function openDlg(id) {
-    const j = id ? state.jobs.find(x => x.id === id) : null;
+    const j = id ? (findJ(id) || {}).j : null;
     if (id && !j) return;
     editId = j ? j.id : 0;
     $('jobTitle').textContent = j ? 'تعديل العنصر' : 'عنصر جديد';
@@ -256,10 +254,10 @@
     if (!JOB_RE.test(date)) return toast('اختر التاريخ');
     const amt = round2(a), remote = $('jRemote').checked;
     if (editId) {
-      const j = state.jobs.find(x => x.id === editId);
+      const j = (findJ(editId) || {}).j;
       if (j) { Object.assign(j, { dev, pr, amt, date, remote }); if (!remote) delete j.rid; }
     } else {
-      const id = state.jobs.reduce((m, j) => Math.max(m, j.id + 1), Date.now());
+      const id = allJobs().reduce((m, j) => Math.max(m, j.id + 1), Date.now());
       state.jobs.push({ id, date, t: Date.now(), dev, pr, amt, remote });
     }
     $('jobDlg').close(); save();
@@ -267,11 +265,13 @@
   $('jSave').onclick = saveJob;
   $('jAmt').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveJob(); } };
   $('jDel').onclick = () => {
-    const i = state.jobs.findIndex(x => x.id === editId); if (i < 0) return;
-    const j = state.jobs.splice(i, 1)[0];
-    state.jobsTrash = [{ ...j, delAt: Date.now() }, ...(state.jobsTrash || [])];
+    const f = findJ(editId); if (!f) return;
+    const j = f.j, ab = f.a ? f.a.id : 0;
+    f.arr.splice(f.arr.indexOf(j), 1);
+    if (f.a && !f.a.jobs.length) delete f.a.jobs;
+    state.jobsTrash = [{ ...j, delAt: Date.now(), ...(ab ? { ab } : {}) }, ...(state.jobsTrash || [])];
     $('jobDlg').close(); save(); updTrashLabel();
-    undoBar('حُذف العنصر (في سلة المحذوفات)', () => { state.jobsTrash = (state.jobsTrash || []).filter(x => x.id !== j.id); if (!state.jobs.some(x => x.id === j.id)) state.jobs.push(j); save(); updTrashLabel(); });
+    undoBar('حُذف العنصر (في سلة المحذوفات)', () => { state.jobsTrash = (state.jobsTrash || []).filter(x => x.id !== j.id); if (!findJ(j.id)) putBack(j, ab); save(); updTrashLabel(); });
   };
 
   // ---------- تحويل عناصر «عن بعد» إلى أجرة ----------
@@ -301,7 +301,11 @@
     if (isNaN(a) || a <= 0) return toast('أدخل أجرة العمل عن بعد');
     if (!date) return toast('أدخل التاريخ');
     const have = ids(); let id = Date.now(); while (have.has(id)) id++;
-    state.items = [...state.items, { id, type: 'work', date, note: '', remote: true, mins: 0, amount: a }];
+    // ملاحظة السجل: «عنصر : جهاز مشكلة , جهاز مشكلة» (تُقصّ عند الطول الكبير)
+    let note = 'عنصر : ' + state.jobs.filter(j => remSel.has(j.id)).sort((x, y) => x.date.localeCompare(y.date) || x.t - y.t || x.id - y.id)
+      .map(j => (j.dev + ' ' + splitPr(j.pr).join(' + ')).trim()).join(' , ');
+    if (note.length > 150) { const c = note.lastIndexOf(' , ', 146); note = (c > 20 ? note.slice(0, c) : note.slice(0, 146).trimEnd()) + ' …'; }
+    state.items = [...state.items, { id, type: 'work', date, note, remote: true, mins: 0, amount: a }];
     state.jobs.forEach(j => { if (remSel.has(j.id)) j.rid = id; });
     $('jRemDlg').close(); save();
   };
@@ -309,21 +313,32 @@
   // ---------- المشاركة: «ما تم تنفيذه» ----------
   let shareFlag = false, sharePr = true;
   const isoName = s => '\u2068' + clean(s) + '\u2069'; // اتجاه تلقائي: اسم لاتيني أو عربي يظهر سليمًا
-  function lines(d) {
-    const g = state.jobs.filter(j => j.date === d).sort((a, b) => a.t - b.t || a.id - b.id);
+  // مجموعة العناصر المعنية بالتقرير: 'cur' = الحالية، {pool} = عناصر دفعة محددة، وإلا كل العناصر
+  const poolOf = r => r === 'cur' ? state.jobs : (r && r.pool) ? r.pool : allJobs();
+  let pc = null; // فهرس قصير العمر: التاريخ ← العناصر (يُبطَل مع كل رسم)
+  function idx(r) {
+    const key = r === 'cur' ? 'c' : (r && r.pool) ? r.pool : 'a';
+    if (pc && pc.key === key && Date.now() - pc.at < 1500) return pc.m;
+    const m = new Map();
+    poolOf(r).forEach(j => { const l = m.get(j.date); if (l) l.push(j); else m.set(j.date, [j]); });
+    pc = { key, at: Date.now(), m };
+    return m;
+  }
+  function lines(d, r) {
+    const g = (idx(r).get(d) || []).slice().sort((a, b) => a.t - b.t || a.id - b.id);
     if (!g.length) return [];
     const out = g.map(j => '🛠 ' + isoName(j.dev) + (j.pr ? ' — ' + isoName(j.pr) : '') + (j.remote ? ' (عن بعد)' : '') + (sharePr ? ' — ' + bold(ltr(moneyP(j.amt))) : ''));
     if (sharePr && g.length > 1) out.push('🧾 مجموع العناصر: ' + bold(ltr(moneyP(sum(g)))));
     return out;
   }
-  const datesIn = (a, z) => [...new Set(state.jobs.filter(j => j.date >= a && j.date <= z).map(j => j.date))];
-  // أيام العناصر ضمن مدى التقرير: 'cur' = الدفعة الحالية، {lo,hi} = مدى محدد، وإلا من a إلى z (أول وآخر يوم عمل)
+  const datesIn = (a, z, r) => [...idx(r).keys()].filter(d => d >= a && d <= z);
+  // أيام العناصر ضمن مدى التقرير: 'cur' = الدفعة الحالية، {lo,hi,pool} = مدى محدد، وإلا من a إلى z (أول وآخر يوم عمل)
   const rangeDates = (r, a, z) => {
-    if (r === 'cur') { const B = bounds(); return [...new Set(state.jobs.filter(j => !B.list.length || j.date > B.last).map(j => j.date))]; }
-    if (r && typeof r === 'object') return datesIn(r.lo || '0000-00-00', r.hi || '9999-12-31');
+    if (r === 'cur') return [...idx('cur').keys()];
+    if (r && typeof r === 'object') return datesIn(r.lo || '0000-00-00', r.hi || '9999-12-31', r);
     return datesIn(a, z);
   };
-  const canShare = () => on() && state.jobs.length > 0;
+  const canShare = () => on() && (state.jobs.length > 0 || hasArc());
   const shareOn = () => shareFlag && on();
   function setShare(inc, pr, persist) {
     shareFlag = !!inc; sharePr = !!pr;
@@ -333,7 +348,7 @@
     if (!c || !shareOn() || !c.items || !c.items.length) return;
     const ds = c.items.map(i => i.date).sort(), a = ds[0], z = ds[ds.length - 1];
     const okD = new Set(rangeDates(c.rng, a, z));
-    const rows = state.jobs.filter(j => okD.has(j.date)).sort((x, y) => x.date.localeCompare(y.date) || x.t - y.t || x.id - y.id);
+    const rows = poolOf(c.rng).filter(j => okD.has(j.date)).sort((x, y) => x.date.localeCompare(y.date) || x.t - y.t || x.id - y.id);
     if (rows.length) { c.jobs = rows.map(j => ({ date: j.date, dev: j.dev, pr: j.pr, amt: j.amt, remote: j.remote })); c.jobsPr = sharePr; }
   }
 
@@ -389,8 +404,8 @@
   $('jRenSave').onclick = () => {
     const nv = clean1($('jRenIn').value).slice(0, 80);
     if (!nv) return toast('اكتب الاسم الجديد');
-    if (renKind === 'd') state.jobs.forEach(j => { if (k1(j.dev) === renKey) j.dev = nv; });
-    else state.jobs.forEach(j => {
+    if (renKind === 'd') allJobs().forEach(j => { if (k1(j.dev) === renKey) j.dev = nv; });
+    else allJobs().forEach(j => {
       const parts = splitPr(j.pr);
       if (!parts.some(p => k1(p) === renKey)) return;
       const seen = new Set(), out = [];
@@ -408,9 +423,9 @@
     const b = e.target.closest('[data-tj]'); if (!b) return;
     const t = (state.jobsTrash || []).find(x => x.id == b.dataset.tj); if (!t) return;
     if (!(await ask('استعادة العنصر؟', 'سيعود إلى قائمة العناصر.', { ok: 'استعادة' }))) return;
-    const { delAt, ...j } = t;
+    const { delAt, ab, ...j } = t;
     state.jobsTrash = state.jobsTrash.filter(x => x.id !== j.id);
-    if (!state.jobs.some(x => x.id === j.id)) state.jobs.push(j);
+    if (!findJ(j.id)) putBack(j, ab);
     save(); renderTrash(); updTrashLabel(); render(); toast('تمت استعادة العنصر');
   };
   window.Jobs = { apply, render, renderTrash, cfgShow, canShare, shareOn, setShare, lines, datesIn, rangeDates, attachPdf };

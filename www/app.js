@@ -62,15 +62,29 @@ function normJobs(a) {
   });
   return out;
 }
+// ترحيل لمرة واحدة: عناصر الدفعات المؤرشفة كانت في قائمة واحدة وتُنسب بالتاريخ؛ تنتقل الآن إلى أرشيف دفعتها.
+// عناصر «عن بعد» غير المحسوبة تبقى في الدفعة الحالية (تُحوَّل إلى أجرة ثم تنتقل مع دفعتها).
+function migrateJobs(s) {
+  const have = new Set([...s.items, ...s.archive.flatMap(a => a.items || [])].map(i => i.id));
+  let prev = '';
+  s.archive.forEach(a => {
+    const ds = (a.items || []).map(i => i.date).filter(Boolean); if (!ds.length) return;
+    const mx = ds.reduce((m, d) => (d > m ? d : m), '');
+    if (mx <= prev) return;
+    const mine = s.jobs.filter(j => j.date <= mx && (!prev || j.date > prev) && (!j.remote || (j.rid && have.has(j.rid))));
+    if (mine.length) { const ids = new Set(mine.map(j => j.id)); a.jobs = [...(a.jobs || []), ...mine]; s.jobs = s.jobs.filter(j => !ids.has(j.id)); }
+    prev = mx;
+  });
+}
 function norm(d) {
-  const s = { v: 5, items: [], archive: [], trash: [], carry: 0, open: null, prefs: normPrefs(d && d.prefs), jobs: [], jobsTrash: [], jobsCfg: normJobsCfg() };
+  const s = { v: 5, jv: 2, items: [], archive: [], trash: [], carry: 0, open: null, prefs: normPrefs(d && d.prefs), jobs: [], jobsTrash: [], jobsCfg: normJobsCfg() };
   for (const k in SETTINGS) s[k] = SETTINGS[k].def;
   if (!d || typeof d !== 'object') return s;
   for (const k in SETTINGS) s[k] = SETTINGS[k].fix(d[k]);
   if (d.fsv === undefined && [1, 2].includes(Number(d.fs))) s.fsv = Number(d.fs) === 1 ? 113 : 116; // ترحيل من الخطوات القديمة
   s.carry = Number(d.carry) || 0;
   s.jobs = normJobs(d.jobs); s.jobsCfg = normJobsCfg(d.jobsCfg);
-  { const raw = Array.isArray(d.jobsTrash) ? d.jobsTrash : [], dm = new Map(raw.map(x => [Number(x && x.id), Number(x && x.delAt) || 0])); s.jobsTrash = normJobs(raw).filter(j => !s.jobs.some(x => x.id === j.id)).map(j => ({ ...j, delAt: dm.get(j.id) || 0 })); }
+  { const raw = Array.isArray(d.jobsTrash) ? d.jobsTrash : [], dm = new Map(raw.map(x => [Number(x && x.id), Number(x && x.delAt) || 0])); const ab = new Map(raw.map(x => [Number(x && x.id), Number(x && x.ab) || 0])); s.jobsTrash = normJobs(raw).filter(j => !s.jobs.some(x => x.id === j.id)).map(j => { const o = { ...j, delAt: dm.get(j.id) || 0 }; if (ab.get(j.id)) o.ab = ab.get(j.id); return o; }); }
   if (d.open && d.open.date && d.open.start) {
     s.open = { date: d.open.date, start: d.open.start };
     const b = Math.round((Number(d.open.brk) || 0) * 100) / 100, bs = Number(d.open.bs) || 0;
@@ -96,7 +110,8 @@ function norm(d) {
     return o;
   };
   s.items = (Array.isArray(d.items) ? d.items : []).map(fix);
-  s.archive = (Array.isArray(d.archive) ? d.archive : []).map(a => ({ ...a, items: (a.items || []).map(fix) }));
+  s.archive = (Array.isArray(d.archive) ? d.archive : []).map(a => { const o = { ...a, items: (a.items || []).map(fix) }; const jb = Array.isArray(a.jobs) ? normJobs(a.jobs) : []; if (jb.length) o.jobs = jb; else delete o.jobs; return o; });
+  if (d.jv !== 2) migrateJobs(s);
   s.trash = (Array.isArray(d.trash) ? d.trash : []).filter(t => t && t.id).map(t => { const o = fix(t); o.delAt = Number(t.delAt) || 0; return o; });
   return s;
 }
@@ -519,6 +534,9 @@ $('iOk').onclick = async () => {
 const pays = a => Array.isArray(a.pays) ? a.pays : [{ id: 1, d: a.paidAt, a: Number(a.received) || 0, n: a.note || '' }];
 const paysSorted = a => [...pays(a)].sort((x, y) => (x.d || '').localeCompare(y.d || '') || x.id - y.id);
 function payLines(a) { const ps = paysSorted(a); return ps.length > 1 ? ps.map(p => '💵 ' + fmtShort(p.d) + ': ' + money(p.a) + (p.n ? ' • ' + clean(p.n) : '')) : []; }
+// أسطر أيام الدفعة تُبنى عند فتح الدفعة فقط (أخف عند كثرة الدفعات)
+const arcLines = a => [...a.items].sort((x, y) => x.date.localeCompare(y.date)).map(i =>
+  `${fmtShort(i.date)}: ${i.type === 'work' ? (i.remote ? 'عن بعد = ' : fmtDur(i.mins) + ' = ') + money(i.amount) : 'كريدي ' + signed(-i.amount)}${i.note ? ' • ' + esc(i.note) : ''}`).join('<br>');
 function renderArchive() {
   if (isFlt()) {
     const m = state.archive.flatMap(a => a.items).filter(match).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
@@ -529,8 +547,6 @@ function renderArchive() {
   $('arch').innerHTML = arc.length ? `<button class="pay" style="margin:0;width:100%" id="shareAll">${ic('share')}مشاركة كل الدفعات</button><div style="display:flex;justify-content:space-between;gap:10px;margin:10px 4px 0;font-size:calc(13px*var(--fs,1));color:var(--mut)"><span>مجموع المستلم: <b style="color:var(--text)">${money(totRec)}</b></span><span>عدد الدفعات: <b style="color:var(--text)">${arc.length}</b></span></div>` + arc.map(a => {
     const dates = a.items.map(i => i.date).sort();
     const range = dates.length ? rangeShort(dates[0], dates[dates.length - 1]) : '—';
-    const lines = [...a.items].sort((x, y) => x.date.localeCompare(y.date)).map(i =>
-      `${fmtShort(i.date)}: ${i.type === 'work' ? (i.remote ? 'عن بعد = ' : fmtDur(i.mins) + ' = ') + money(i.amount) : 'كريدي ' + signed(-i.amount)}${i.note ? ' • ' + esc(i.note) : ''}`).join('<br>');
     const rem = round2(a.remain || 0), ps = paysSorted(a);
     const badge = rem === 0 ? `<span class="pill pos">مسدّدة</span>` : remKind(a) !== 'last' ? `<span class="pill mut">${remKind(a) === 'old' ? 'رصيد قديم' : 'رُحِّل'} ${signed(rem)}</span>` : rem > 0 ? `<span class="pill neg">بقي ${money(rem)}</span>` : `<span class="pill pos">زيادة ${money(-rem)}</span>`;
     const payRows = ps.map(p => `<div class="kv" style="align-items:center;padding:0 0 0 0"><span>${fmtShort(p.d)}${p.n ? ' • ' + esc(p.n) : ''}</span><span style="display:flex;align-items:center;gap:6px"><b>${money(p.a)}</b><button class="pe" type="button" data-id="${a.id}" data-p="${p.id}" aria-label="تعديل الدفعة" style="background:none;border:0;color:var(--mut);width:36px;height:36px;display:grid;place-items:center">${ic('edit')}</button></span></div>`).join('');
@@ -546,15 +562,23 @@ function renderArchive() {
         ${payRows}
         ${a.adj ? `<div class="kv"><span>تسوية من دفعة سابقة</span><b>${signed(a.adj)}</b></div>` : ''}
         ${rem ? `<div class="kv"><span>${remKind(a) !== 'last' ? REM_LBL[remKind(a)] : rem > 0 ? 'بقي لك (رُحِّل)' : 'زيادة (خُصمت لاحقًا)'}</span><b>${signed(rem)}</b></div>` : ''}
-        ${lines ? '<div style="margin-top:8px">' + lines + '</div>' : ''}
+        ${a.items.length ? '<div style="margin-top:8px" data-lz="' + a.id + '"></div>' : ''}
         <div style="display:flex;gap:8px;margin-top:12px"><button class="pay ap1" data-id="${a.id}" style="flex:0 0 auto;width:auto;margin:0;height:42px;padding:0 16px;white-space:nowrap;font-size:calc(14px*var(--fs,1))">${ic('plus')}إضافة دفعة</button><button class="pay sh1" data-id="${a.id}" style="flex:1 1 auto;width:auto;margin:0;height:42px;padding:0 12px;white-space:nowrap;font-size:calc(14px*var(--fs,1))">${ic('share')}مشاركة هذه الدفعة</button></div>
       </div></details>`;
   }).join('') + `<button class="pay" style="margin:6px 0 0;width:100%" id="undoPay">${ic('restore')}التراجع عن آخر دفعة</button>`
     : emptyBox('archive', 'لا توجد دفعات سابقة بعد.<br>عند استلام دفعة تظهر هنا.');
 }
 
+$('arch').addEventListener('toggle', e => {
+  const d = e.target; if (!d || !d.open || !d.querySelector) return;
+  const z = d.querySelector('[data-lz]'); if (!z || z.dataset.done) return;
+  const a = state.archive.find(x => x.id == z.dataset.lz); if (!a) return;
+  z.innerHTML = arcLines(a); z.dataset.done = '1';
+}, true);
+
 // ---------- الملخص والمشاركة ----------
 const allItems = () => [...state.archive.flatMap(a => a.items), ...state.items];
+const allJobs = () => [...state.archive.flatMap(a => a.jobs || []), ...state.jobs]; // عناصر الدفعات المؤرشفة + الحالية
 function inRange() {
   if (sumMode === 'cur') return state.items;
   const from = $('sFrom').value, to = $('sTo').value;
@@ -604,7 +628,7 @@ function dayGroups(list, rng) { // rng: مدى تواريخ التقرير ('cur
       out.push('📌 ' + bold(fmtDay(b.d)) + (g.length > 1 ? ' • ' + ltr(signedP(round2(net))) : ''));
       [...g].sort((a, b) => (a.type === 'adv') - (b.type === 'adv')).forEach(i => out.push(itemLine(i)));
     } else out.push('📌 ' + bold(fmtDay(b.d)));
-    if (J) out.push(...J.lines(b.d));
+    if (J) out.push(...J.lines(b.d, rng));
   });
   return out;
 }
@@ -623,7 +647,7 @@ const netKey = list => { const c = calc(list); return '✅ ' + bold('الصاف�
 function summaryText(withDetail) {
   const list = inRange().sort(byDate), from = $('sFrom').value, to = $('sTo').value;
   const head = from && to ? `من ${fmtShort(from)}\nإلى ${fmtShort(to)}` : from ? `من ${fmtShort(from)}` : to ? `حتى ${fmtShort(to)}` : 'كل الفترات';
-  return periodText('ملخص العمل', ['🗓 ' + head], list, withDetail === undefined ? true : withDetail, null, netKey(list), true, { lo: from, hi: to });
+  return periodText('ملخص العمل', ['🗓 ' + head], list, withDetail === undefined ? true : withDetail, null, netKey(list), true, { lo: from, hi: to, pool: sumMode === 'cur' ? state.jobs : undefined });
 }
 function currentText(d) {
   const list = [...state.items].sort(byDate), extra = [];
@@ -632,7 +656,7 @@ function currentText(d) {
 }
 function weekText(k, d) {
   const list = state.items.filter(i => monday(i.date) === k).sort(byDate);
-  return periodText('ملخص أسبوع', ['🗓 ' + weekLabel(k)], list, d, null, netKey(list), true, { lo: k, hi: weekEnd(k) });
+  return periodText('ملخص أسبوع', ['🗓 ' + weekLabel(k)], list, d, null, netKey(list), true, { lo: k, hi: weekEnd(k), pool: state.jobs });
 }
 // متبقي الدفعة: إن وُجدت دفعة تالية فقد رُحِّل إليها (يظهر هناك «مرحَّل قبلها») وانتهى أمره، فيُعرض محايدًا بالإشارة (− عليك، + لك).
 // أما «زيادة/بقي» الملوّنة فللدفعة الأخيرة فقط لأن متبقيها هو المرحَّل الحالي. 'old' = لم يُرحَّل في التطبيق (دفعات قديمة مستوردة)
@@ -647,7 +671,7 @@ function archiveText(a, d) {
   if (a.adj) extra.push('↪️ تسوية من دفعة سابقة: ' + signed(a.adj));
   if (rem) extra.push(remKind(a) !== 'last' ? '📎 ' + REM_LBL[remKind(a)] + ': ' + signed(rem) : rem > 0 ? '⏳ بقي لك (رُحِّل): ' + money(rem) : '➕ زيادة (خُصمت لاحقًا): ' + money(-rem));
   if (ps.length === 1 && ps[0].n) extra.push('📝 ' + clean(ps[0].n));
-  return periodText('كشف دفعة', ['🗓 ' + (ps.length > 1 ? 'أول استلام: ' : 'تاريخ الاستلام: ') + fmtShort(a.paidAt), '🗓 الفترة: ' + rangeOf(list)], list, d, extra, '💵 ' + bold('المستلم: ' + ltr(moneyP(a.received))));
+  return periodText('كشف دفعة', ['🗓 ' + (ps.length > 1 ? 'أول استلام: ' : 'تاريخ الاستلام: ') + fmtShort(a.paidAt), '🗓 الفترة: ' + rangeOf(list)], list, d, extra, '💵 ' + bold('المستلم: ' + ltr(moneyP(a.received))), false, { pool: a.jobs || [] });
 }
 function archivesText(d) {
   const arc = [...state.archive].sort((a, b) => a.paidAt.localeCompare(b.paidAt) || a.id - b.id);
@@ -660,7 +684,7 @@ function archivesText(d) {
     out.push(...payLines(a).map(x => '   ' + x));
     if (a.adj) out.push('↪️ تسوية من دفعة سابقة: ' + signed(a.adj));
     if (rem) out.push(remKind(a) !== 'last' ? '📎 ' + REM_LBL[remKind(a)] + ': ' + signed(rem) : rem > 0 ? '⏳ بقي لك: ' + money(rem) : '➕ زيادة: ' + money(-rem));
-    if (d && list.length) out.push('', ...dayGroups(list));
+    if (d && list.length) out.push('', ...dayGroups(list, { pool: a.jobs || [] }));
   });
   out.push('', BOX, '💵 ' + bold('مجموع المستلم: ' + ltr(moneyP(total))), BOX);
   return rtl(out);
@@ -672,7 +696,7 @@ function currentCfg(d) {
   return { title: 'الفترة الحالية (غير مدفوعة)', sub: 'الفترة: ' + rangeOf(list), items: list, detail: d, extra, rng: 'cur' };
 }
 function weekCfg(k, d) {
-  return { title: 'ملخص أسبوع', sub: weekLabel(k), items: state.items.filter(i => monday(i.date) === k).sort(byDate), detail: d, rng: { lo: k, hi: weekEnd(k) } };
+  return { title: 'ملخص أسبوع', sub: weekLabel(k), items: state.items.filter(i => monday(i.date) === k).sort(byDate), detail: d, rng: { lo: k, hi: weekEnd(k), pool: state.jobs } };
 }
 function archiveCfg(a, d) {
   const list = [...a.items].sort(byDate), rem = round2(a.remain || 0), extra = [];
@@ -682,16 +706,16 @@ function archiveCfg(a, d) {
   if (ps.length > 1) ps.forEach(p => extra.push(['استلام ' + fmtShort(p.d), money(p.a)]));
   if (a.adj) extra.push(['تسوية من دفعة سابقة', signed(a.adj)]);
   if (rem) extra.push([remKind(a) !== 'last' ? REM_LBL[remKind(a)] : rem > 0 ? 'بقي لك (رُحِّل)' : 'زيادة (خُصمت لاحقًا)', money(Math.abs(rem))]);
-  return { title: 'كشف دفعة', sub: (ps.length > 1 ? 'أول استلام: ' : 'الاستلام: ') + fmtShort(a.paidAt) + ' • الفترة: ' + rangeOf(list), items: list, detail: d, extra };
+  return { title: 'كشف دفعة', sub: (ps.length > 1 ? 'أول استلام: ' : 'الاستلام: ') + fmtShort(a.paidAt) + ' • الفترة: ' + rangeOf(list), items: list, detail: d, extra, rng: { pool: a.jobs || [] } };
 }
 function summaryCfg(d) {
   const list = [...inRange()].sort(byDate), from = $('sFrom').value, to = $('sTo').value;
   const sub = from && to ? 'من ' + fmtShort(from) + ' إلى ' + fmtShort(to) : from ? 'من ' + fmtShort(from) : to ? 'حتى ' + fmtShort(to) : 'كل الفترات';
-  return { title: 'ملخص العمل', sub, items: list, detail: d, rng: { lo: from, hi: to } };
+  return { title: 'ملخص العمل', sub, items: list, detail: d, rng: { lo: from, hi: to, pool: sumMode === 'cur' ? state.jobs : undefined } };
 }
 function archivesCfg(d) {
   const arc = [...state.archive], items = arc.flatMap(a => a.items).sort(byDate), rec = arc.reduce((t, a) => t + a.received, 0);
-  return { title: 'كشف الدفعات', sub: 'عدد الدفعات: ' + arc.length, items, detail: d, extra: [['مجموع المستلم', money(round2(rec)), true]] };
+  return { title: 'كشف الدفعات', sub: 'عدد الدفعات: ' + arc.length, items, detail: d, extra: [['مجموع المستلم', money(round2(rec)), true]], rng: { pool: arc.flatMap(a => a.jobs || []) } };
 }
 async function doShare(text) {
   const S = plugin('Share');
@@ -768,13 +792,9 @@ const statV = (icon, cls, val, label) => {
 };
 // عناصر الفترة المعروضة في الملخص: «الحالية» = ما بعد آخر دفعة مؤرشفة، وغيرها حسب حقلي من/إلى
 function jobsRange() {
-  const jobs = state.jobs || [];
-  if (sumMode === 'cur') {
-    let last = ''; (state.archive || []).forEach(a => (a.items || []).forEach(i => { if (i.date && i.date > last) last = i.date; }));
-    return jobs.filter(j => !last || j.date > last);
-  }
+  if (sumMode === 'cur') return state.jobs || [];
   const from = $('sFrom').value, to = $('sTo').value;
-  return jobs.filter(j => (!from || j.date >= from) && (!to || j.date <= to));
+  return allJobs().filter(j => (!from || j.date >= from) && (!to || j.date <= to));
 }
 const num2 = n => Number(n).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const mv = (n, neg) => `<span dir="ltr">${neg ? '−' : ''}${num2(n)}<small>${esc(state.currency)}</small></span>`;
@@ -1330,6 +1350,24 @@ $('trashEmpty').onclick = async () => {
   state.trash = []; state.jobsTrash = []; save(); renderTrash(); updTrashLabel(); toast('تم إفراغ السلة');
 };
 
+// ---------- حجم البيانات (التخزين المحلي له سقف تقريبي) ----------
+const LS_CAP = 5000000; // تقدير تقريبي بالحروف
+function storageInfo() {
+  let ch = 0;
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); ch += k.length + (localStorage.getItem(k) || '').length; } } catch (e) {}
+  return { ch, pct: Math.min(100, Math.round(ch / LS_CAP * 100)) };
+}
+function updStorage() {
+  const el = $('stTxt'); if (!el) return;
+  const s = storageInfo(), recs = state.items.length + state.archive.reduce((t, a) => t + a.items.length, 0), jb = allJobs().length;
+  const bad = s.pct >= 85, warn = s.pct >= 60;
+  el.textContent = 'مستعمل ' + s.pct + '% • ' + unit(recs, 'سجل', 'سجلان', 'سجلات') + (jb ? ' • ' + unit(jb, 'عنصر', 'عنصران', 'عناصر') : '') + (bad ? ' — شبه ممتلئ، قد يتعذر الحفظ' : warn ? ' — اقتربت من الحد' : '');
+  el.style.color = bad ? 'var(--neg)' : warn ? 'var(--gdt)' : '';
+}
+setTimeout(() => { // تنبيه مرة في اليوم عند الاقتراب من السقف
+  try { const s = storageInfo(); if (s.pct >= 80 && localStorage.getItem('earnings_stwarn') !== today()) { localStorage.setItem('earnings_stwarn', today()); toast('مساحة التخزين مستعملة بنسبة ' + s.pct + '%. صدّر نسخة احتياطية'); } } catch (e) {}
+}, 4000);
+
 // ---------- استلام الدفعة والأرشيف ----------
 function updPay() {
   const d = due(), r = parseFloat($('pRecv').value);
@@ -1351,13 +1389,18 @@ $('pOk').onclick = async () => {
   const r = parseFloat($('pRecv').value), paidAt = $('pDate').value;
   if (isNaN(r) || r < 0 || !paidAt) return toast('أدخل التاريخ والمبلغ');
   if (!(await chkPayDate(paidAt, state.items))) return;
-  if (!(await ask('تأكيد الاستلام', 'استلام ' + num(r) + cur() + '. ستنتقل الفترة الحالية إلى الأرشيف.', { ok: 'تأكيد' }))) return;
+  // عناصر الدفعة تنتقل معها؛ عناصر «عن بعد» غير المحسوبة تبقى في الدفعة الحالية
+  const haveIds = new Set([...state.items, ...state.archive.flatMap(a => a.items)].map(i => i.id));
+  const moved = state.jobs.filter(j => !j.remote || (j.rid && haveIds.has(j.rid))), movedIds = new Set(moved.map(j => j.id));
+  const stay = state.jobs.length - moved.length;
+  const jmsg = (moved.length ? ' ومعها ' + unit(moved.length, 'عنصر', 'عنصران', 'عناصر') + '.' : '') + (stay ? ' ' + unit(stay, 'عنصر', 'عنصران', 'عناصر') + ' «عن بعد» غير محسوب يبقى في الدفعة الحالية.' : '');
+  if (!(await ask('تأكيد الاستلام', 'استلام ' + num(r) + cur() + '. ستنتقل الفترة الحالية إلى الأرشيف.' + jmsg, { ok: 'تأكيد' }))) return;
   const c = calc(state.items), d = due();
   const nid = Date.now();
   state.archive.push({ id: nid, paidAt, due: d, received: r, carryIn: state.carry, remain: round2(d - r),
-    pays: [{ id: nid, d: paidAt, a: r, n: $('pNote').value.trim() }], items: state.items, work: c.work, adv: c.adv, mins: c.mins, days: c.days });
+    pays: [{ id: nid, d: paidAt, a: r, n: $('pNote').value.trim() }], items: state.items, ...(moved.length ? { jobs: moved } : {}), work: c.work, adv: c.adv, mins: c.mins, days: c.days });
   state.carry = round2(d - r);
-  state.items = [];
+  state.items = []; state.jobs = state.jobs.filter(j => !movedIds.has(j.id));
   $('payDlg').close(); buzz([20, 50, 20]); save(); setView('arc'); toast('تم الاستلام ونُقلت الفترة إلى الأرشيف');
 };
 $('arch').onclick = async e => {
@@ -1370,9 +1413,9 @@ $('arch').onclick = async e => {
   if (s1) { const a = state.archive.find(x => x.id == s1.dataset.id); if (a) askShare('مشاركة الدفعة', d => archiveText(a, d), d => ({ cfg: archiveCfg(a, d), name: 'work-batch-' + a.paidAt + '.pdf' })); return; }
   if (!e.target.closest('#undoPay')) return;
   const lastA = state.archive[state.archive.length - 1], np = lastA ? pays(lastA).length : 0;
-  if (!(await ask('التراجع عن آخر دفعة؟', 'ستعود أيامها إلى الفترة الحالية.' + (np > 1 ? ' وتُحذف معها ' + np + ' دفعات مستلمة.' : ''), { ok: 'تراجع عن الدفعة', danger: true }))) return;
+  if (!(await ask('التراجع عن آخر دفعة؟', 'ستعود أيامها وعناصرها إلى الفترة الحالية.' + (np > 1 ? ' وتُحذف معها ' + np + ' دفعات مستلمة.' : ''), { ok: 'تراجع عن الدفعة', danger: true }))) return;
   const a = state.archive.pop();
-  state.items = [...a.items, ...state.items];
+  state.items = [...a.items, ...state.items]; state.jobs = [...(a.jobs || []), ...state.jobs];
   state.carry = round2((a.carryIn || 0) + (a.adj || 0));
   save(); setView('list'); toast('تم التراجع عن الدفعة');
 };
@@ -1591,6 +1634,7 @@ function mGo(p) {
   $('menuTitle').textContent = p ? MT[p] : 'الإعدادات'; $('menuClose').textContent = p ? 'رجوع' : 'تم'; $('menu').scrollTop = 0;
   if (p === 'wifi') wfCfgShow();
   if (p === 'jobs' && window.Jobs) Jobs.cfgShow();
+  if (p === 'bk') updStorage();
 }
 $('mHome').onclick = e => { const b = e.target.closest('[data-go]'); if (b) mGo(b.dataset.go); };
 $('menuBtn').onclick = () => {
@@ -1784,7 +1828,7 @@ $('wgOn').onchange = () => {
 // ---------- النسخ الاحتياطي ----------
 const stamp = () => { const d = new Date(); return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds()); };
 // الرمز والبصمة لا يدخلان ملفات النسخ الاحتياطي أبدًا
-const payload = () => { const { pin, bio, ...rest } = state; return JSON.stringify({ app: 'earnings', version: 5, savedAt: new Date().toISOString(), ...rest }, null, 1); };
+const payload = () => { const { pin, bio, ...rest } = state; return JSON.stringify({ app: 'earnings', version: 5, savedAt: new Date().toISOString(), ...rest }); };
 const fsWrite = (FS, path, data) => FS.writeFile({ path, data, directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
 const docsAlt = {};
 let warned = false, warnedAuto = false;
