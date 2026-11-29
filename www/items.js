@@ -15,7 +15,21 @@
   const defDate = () => (state.open && state.open.date) || today();
   const ids = () => new Set(allItems().map(i => i.id));
   const settled = (j, have) => !!j.rid && have.has(j.rid);
-  const wageMap = () => { const m = {}; allItems().forEach(i => { if (i.type === 'work' && !i.remote) m[i.date] = round2((m[i.date] || 0) + i.amount); }); return m; };
+  // أجر اليوم = سجلات العمل العادية + أجرة «عن بعد» المرتبطة بعناصر ذلك اليوم (إن كانت عناصر التحويل كلها من يوم واحد)
+  const wageParts = () => {
+    const tot = {}, rem = {}, ok = new Set(), grp = {}, all = allItems();
+    all.forEach(i => { if (i.type === 'work' && !i.remote) tot[i.date] = round2((tot[i.date] || 0) + i.amount); });
+    state.jobs.forEach(j => { if (j.remote && j.rid) { const g = grp[j.rid] = grp[j.rid] || { ds: new Set(), ids: [] }; g.ds.add(j.date); g.ids.push(j.id); } });
+    all.forEach(i => {
+      const g = grp[i.id];
+      if (i.type !== 'work' || !i.remote || !g || g.ds.size !== 1) return;
+      const d = [...g.ds][0];
+      tot[d] = round2((tot[d] || 0) + i.amount); rem[d] = round2((rem[d] || 0) + i.amount);
+      g.ids.forEach(id => ok.add(id));
+    });
+    return { tot, rem, ok };
+  };
+  const wageMap = () => wageParts().tot;
   const minsMap = () => { const m = {}; allItems().forEach(i => { if (i.type === 'work' && !i.remote) m[i.date] = (m[i.date] || 0) + (i.mins || 0); }); return m; };
   const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   let editId = 0, showDays = 31, query = '', jv = 'list', per = 'a', scope = 'cur', renKind = '', renKey = '';
@@ -59,23 +73,23 @@
   $('jView').onclick = e => { const b = e.target.closest('button'); if (!b) return; jv = b.dataset.v === 'stats' ? 'stats' : 'list'; render(); };
 
   function dayCards(list, have, limit) {
-    const wm = wageMap(), days = {};
+    const wp = wageParts(), wm = wp.tot, days = {};
     list.forEach(j => (days[j.date] = days[j.date] || []).push(j));
     const keys = Object.keys(days).sort().reverse(), shown = limit ? keys.slice(0, limit) : keys;
     return { more: keys.length > shown.length, html: shown.map(d => {
       const g = days[d].sort((a, b) => a.t - b.t || a.id - b.id);
-      const shopL = g.filter(j => !j.remote), shop = sum(shopL), rem = sum(g.filter(j => j.remote)), wage = wm[d] || 0, cells = [];
+      const shopL = g.filter(j => !j.remote), remL = g.filter(j => j.remote), shop = sum(shopL), rem = sum(remL), wage = wm[d] || 0, remW = wp.rem[d] || 0, cells = [];
       const cell = (k, v, hl) => '<div' + (hl ? ' class="jhl"' : '') + '><small>' + k + '</small><b>' + v + '</b></div>';
+      const ratioOk = wage > 0 && shop + rem > 0 && remL.every(j => wp.ok.has(j.id)), grid = ratioOk || remL.length > 0;
       if (wage > 0) cells.push(cell('الأجر', money(wage)));
       if (shopL.length) cells.push(cell('العناصر', money(shop), true));
-      if (wage > 0 && shop > 0) cells.push(cell('النسبة', num(Math.round(shop / wage * 10) / 10) + '×'));
-      if (rem > 0) cells.push(cell('عن بعد', money(rem)));
-      const hasRem = g.some(j => j.remote), m3 = wage > 0 && shop > 0 && !hasRem, grid = m3 || hasRem;
-      const tiles3 = '<div class="jw"><small>الأجر</small><b>' + (wage > 0 ? money(wage) : '—') + '</b></div><div class="jhl"><small>' + (shopL.length ? 'العناصر' : 'عن بعد') + '</small><b>' + money(shop + rem) + '</b></div><div class="jr"><small>النسبة</small><b>' + (m3 ? num(Math.round(shop / wage * 10) / 10) + '×' : '—') + '</b></div>';
+      if (ratioOk) cells.push(cell('النسبة', num(Math.round(shop / wage * 10) / 10) + '×'));
+      const sub = remW > 0 ? '<i>' + (wage - remW > 0 ? num(round2(wage - remW)) + ' ساعات + ' + num(remW) + ' عن بعد' : 'عن بعد') + '</i>' : '';
+      const tiles3 = '<div class="jw"><small>الأجر</small><b>' + (wage > 0 ? money(wage) : '—') + '</b>' + sub + '</div><div class="jhl"><small>العناصر</small><b>' + money(shop + rem) + '</b></div><div class="jr"><small>النسبة</small><b>' + (ratioOk ? num(Math.round((shop + rem) / wage * 10) / 10) + '×' : '—') + '</b></div>';
       const row3 = j => {
         const mk = [];
-        if (j.remote && shopL.length) mk.push('عن بعد');
-        if (j.remote && settled(j, have)) mk.push('محسوبة');
+        if (j.remote) mk.push('عن بعد');
+        if (j.remote && !settled(j, have)) mk.push('غير محسوبة');
         return '<button class="jrow j3" type="button" data-id="' + j.id + '"><span class="jn"><b><bdi>' + esc(j.dev) + '</bdi></b></span><span class="jch">' + splitPr(j.pr).map(x => '<span class="jm">' + esc(x) + '</span>').join('') + mk.map(x => '<span class="jm jmx">' + x + '</span>').join('') + '</span><span class="jp num">' + money(j.amt) + '</span></button>';
       };
       return '<div class="jcard"><div class="jh"><b>' + fmtDay(d) + '</b></div><div class="jk' + (grid ? ' jk3' : '') + '">' + (grid ? tiles3 : cells.join('')) + '</div>' +
@@ -134,23 +148,24 @@
     if (!J.length) { box.innerHTML = seg + emptyBox('bars', 'لا توجد عناصر في هذه الفترة.'); return; }
     const tot = sum(J), mx = J.reduce((m, j) => Math.max(m, j.amt), 0), g = (k, v) => '<div class="jg"><small>' + k + '</small><b>' + v + '</b></div>';
     let html = seg;
-    // مقارنة بالأجر (أيام فيها عناصر في المحل)
-    const wm = wageMap(), mm = minsMap(), sd = {};
-    J.filter(j => !j.remote).forEach(j => { sd[j.date] = round2((sd[j.date] || 0) + j.amt); });
+    // مقارنة بالأجر: أيام فيها عناصر في المحل، أو عناصر «عن بعد» محسوبة بأجرة ليوم واحد
+    const wp = wageParts(), wm = wp.tot, mm = minsMap(), sd = {};
+    J.filter(j => !j.remote || wp.ok.has(j.id)).forEach(j => { sd[j.date] = round2((sd[j.date] || 0) + j.amt); });
     const dk = Object.keys(sd), shop = round2(dk.reduce((t, d) => t + sd[d], 0)), wage = round2(dk.reduce((t, d) => t + (wm[d] || 0), 0)), hrs = dk.reduce((t, d) => t + (mm[d] || 0), 0) / 60;
+    const shopOnly = round2(J.filter(j => !j.remote).reduce((t, j) => t + j.amt, 0));
     const kv = (k, v) => '<div class="srow"><span>' + k + '</span><b>' + v + '</b></div>';
     let cmp = '';
     const ratio = wage > 0 && shop > 0 ? Math.round(shop / wage * 10) / 10 : 0;
     if (dk.length) {
       const best = dk.sort((a, b) => sd[b] - sd[a])[0], mxc = Math.max(shop, wage, 1), pcw = v => Math.max(3, Math.round(v / mxc * 100));
-      cmp += '<div class="stcmp"><div class="stt a"><small>عناصر المحل</small><div class="n">' + money(shop) + '</div><div class="sttr"><i style="width:' + pcw(shop) + '%"></i></div></div>' +
+      cmp += '<div class="stcmp"><div class="stt a"><small>عناصر هذه الأيام</small><div class="n">' + money(shop) + '</div><div class="sttr"><i style="width:' + pcw(shop) + '%"></i></div></div>' +
         '<div class="stt"><small>أجر نفس الأيام</small><div class="n">' + money(wage) + '</div><div class="sttr"><i style="width:' + pcw(wage) + '%"></i></div></div></div>' +
-        '<div class="stmm"><div><small>الثمن لكل ساعة عمل</small><b>' + (hrs > 0 ? money(round2(shop / hrs)) : '—') + '</b></div>' +
+        '<div class="stmm"><div><small>الثمن لكل ساعة عمل</small><b>' + (hrs > 0 ? money(round2(shopOnly / hrs)) : '—') + '</b></div>' +
         '<div><small>أفضل يوم • <bdi dir="rtl">' + fmtNoYear(best) + '</bdi></small><b>' + money(sd[best]) + '</b></div></div>';
     }
     const plab = per === 'm' ? 'هذا الشهر' : per === 'w' ? '7 أيام' : (B0.last ? { cur: 'الدفعة الحالية', prev: 'دفعات سابقة', all: 'الكل' }[scope] : 'الكل');
     html += '<div class="jgrid"><div class="jhero"><div class="jh1"><span>مجموع العناصر</span><i>' + plab + '</i></div><div class="jh2"><b>' + num(tot) + '</b><small>' + esc((state.currency || '').trim()) + '</small></div>' +
-      (wage > 0 && shop > 0 ? '<div class="jh3"><span class="p">' + num(Math.round(shop / wage * 10) / 10) + '×</span><span>عناصر المحل مقارنة بأجر نفس الأيام</span></div>' : '') + '</div>' +
+      (wage > 0 && shop > 0 ? '<div class="jh3"><span class="p">' + num(Math.round(shop / wage * 10) / 10) + '×</span><span>العناصر مقارنة بأجر نفس الأيام</span></div>' : '') + '</div>' +
       g('العدد', J.length) + g('متوسط الثمن', money(round2(tot / J.length))) + g('الأعلى', money(mx)) + '</div>';
     if (dk.length) { // أعمدة: الأجر مقابل عناصر المحل لكل يوم (آخر 10 أيام فيها عناصر)
       const ds = Object.keys(sd).sort().slice(-7), mxv = Math.max(1, ...ds.map(d => Math.max(sd[d] || 0, wm[d] || 0))), ht = v => v > 0 ? Math.max(4, Math.round(v / mxv * 78)) : 2;
@@ -262,14 +277,16 @@
   // ---------- تحويل عناصر «عن بعد» إلى أجرة ----------
   function remInfo() {
     const s = state.jobs.filter(j => remSel.has(j.id));
-    $('jRemInfo').textContent = 'المحدّد: ' + s.length + ' • مجموع الأثمنة: ' + money(sum(s)) + ' — أدخل أجرتك أنت منها.';
+    const multi = new Set(s.map(j => j.date)).size > 1;
+    $('jRemInfo').textContent = 'المحدّد: ' + s.length + ' • مجموع الأثمنة: ' + money(sum(s)) + ' — أدخل أجرتك أنت منها.' + (multi ? ' العناصر من أكثر من يوم، فلن تُنسب الأجرة ليوم محدد في البطاقات؛ حوّل كل يوم على حدة لتظهر له النسبة.' : '');
   }
   function openRem() {
     const have = ids(), list = state.jobs.filter(j => j.remote && !settled(j, have)).sort((a, b) => a.date.localeCompare(b.date) || a.t - b.t);
     if (!list.length) return toast('لا توجد عناصر عن بعد غير محسوبة');
     remSel.clear(); list.forEach(j => remSel.add(j.id));
     $('jRemList').innerHTML = list.map(j => '<div class="tg"><span><bdi>' + esc(j.dev) + '</bdi>' + (j.pr ? ' · ' + esc(j.pr) : '') + ' • ' + num(j.amt) + '</span><input type="checkbox" data-id="' + j.id + '" checked></div>').join('');
-    $('jRemAmt').value = ''; $('jRemDate').value = today(); remInfo();
+    const rd = new Set(list.map(j => j.date));
+    $('jRemAmt').value = ''; $('jRemDate').value = rd.size === 1 ? list[0].date : today(); remInfo();
     $('jRemDlg').showModal();
   }
   $('jRemList').onchange = e => {

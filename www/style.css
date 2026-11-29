@@ -484,6 +484,7 @@ details[open] .bub.chv .ic{transform:rotate(90deg)}
 .jk3 b{line-height:22px}
 .jk3 .jw,.jk3 .jw b{text-align:right}
 .jk3 .jr{padding:7px 2px}
+.jk3 .jw i{font-style:normal;font-size:calc(11px*var(--fs,1));line-height:14px;color:var(--pritx);direction:rtl;text-align:right}
 .jrow.j3{display:grid;grid-template-columns:minmax(0,1fr) 110px 48px;column-gap:6px;padding:6px 12px}
 .jrow.j3>*{padding:0 8px}
 .jrow.j3 .jn{text-align:start;font-size:calc(14px*var(--fs,1));overflow-wrap:anywhere;padding-inline-end:2px}
