@@ -70,11 +70,16 @@
       if (shopL.length) cells.push(cell('العناصر', money(shop), true));
       if (wage > 0 && shop > 0) cells.push(cell('النسبة', num(Math.round(shop / wage * 10) / 10) + '×'));
       if (rem > 0) cells.push(cell('عن بعد', money(rem)));
-      const m3 = wage > 0 && shop > 0 && !g.some(j => j.remote);
-      const tiles3 = '<div class="jw"><small>الأجر</small><b>' + money(wage) + '</b></div><div class="jhl"><small>العناصر</small><b>' + money(shop) + '</b></div><div class="jr"><small>النسبة</small><b>' + num(Math.round(shop / wage * 10) / 10) + '×</b></div>';
-      const row3 = j => '<button class="jrow j3" type="button" data-id="' + j.id + '"><span class="jn"><b><bdi>' + esc(j.dev) + '</bdi></b></span><span class="jch">' + splitPr(j.pr).map(x => '<span class="jm">' + esc(x) + '</span>').join('') + '</span><span class="jp num">' + money(j.amt) + '</span></button>';
-      return '<div class="jcard"><div class="jh"><b>' + fmtDay(d) + '</b></div><div class="jk' + (m3 ? ' jk3' : '') + '">' + (m3 ? tiles3 : cells.join('')) + '</div>' +
-        g.map(j => m3 ? row3(j) : '<button class="jrow" type="button" data-id="' + j.id + '"><span class="jt"><b><bdi>' + esc(j.dev) + '</bdi></b>' + (j.pr ? '<span class="jm">' + esc(j.pr) + '</span>' : '') + (j.remote ? '<span class="jx"> · عن بعد' + (settled(j, have) ? ' · محسوبة' : '') + '</span>' : '') +
+      const hasRem = g.some(j => j.remote), m3 = wage > 0 && shop > 0 && !hasRem, grid = m3 || hasRem;
+      const tiles3 = '<div class="jw"><small>الأجر</small><b>' + (wage > 0 ? money(wage) : '—') + '</b></div><div class="jhl"><small>' + (shopL.length ? 'العناصر' : 'عن بعد') + '</small><b>' + money(shop + rem) + '</b></div><div class="jr"><small>النسبة</small><b>' + (m3 ? num(Math.round(shop / wage * 10) / 10) + '×' : '—') + '</b></div>';
+      const row3 = j => {
+        const mk = [];
+        if (j.remote && shopL.length) mk.push('عن بعد');
+        if (j.remote && settled(j, have)) mk.push('محسوبة');
+        return '<button class="jrow j3" type="button" data-id="' + j.id + '"><span class="jn"><b><bdi>' + esc(j.dev) + '</bdi></b></span><span class="jch">' + splitPr(j.pr).map(x => '<span class="jm">' + esc(x) + '</span>').join('') + mk.map(x => '<span class="jm jmx">' + x + '</span>').join('') + '</span><span class="jp num">' + money(j.amt) + '</span></button>';
+      };
+      return '<div class="jcard"><div class="jh"><b>' + fmtDay(d) + '</b></div><div class="jk' + (grid ? ' jk3' : '') + '">' + (grid ? tiles3 : cells.join('')) + '</div>' +
+        g.map(j => grid ? row3(j) : '<button class="jrow" type="button" data-id="' + j.id + '"><span class="jt"><b><bdi>' + esc(j.dev) + '</bdi></b>' + (j.pr ? '<span class="jm">' + esc(j.pr) + '</span>' : '') +
           '</span><span class="jp num">' + money(j.amt) + '</span></button>').join('') + '</div>';
     }).join('') };
   }

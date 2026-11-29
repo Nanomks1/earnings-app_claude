@@ -2419,3 +2419,19 @@ async function wfRcApply(day, edit) {
   state.items = state.items.map(i => i.id === rec.id ? rec : i);
   wfMarkDone(r.keys); save(); toast('حُدّث السجل: ' + st + ' – ' + en); wfRender(); wfBadge();
 }
+
+// منع قائمة التحديد/النسخ خارج حقول الإدخال (احتياط فوق CSS: بعض نسخ WebView تتجاهله داخل النوافذ)
+(() => {
+  const inField = n => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest('input,textarea')); };
+  document.addEventListener('selectstart', e => { if (!inField(e.target)) e.preventDefault(); }, true);
+  document.addEventListener('contextmenu', e => { if (!inField(e.target)) e.preventDefault(); }, true);
+  document.addEventListener('selectionchange', () => {
+    try {
+      const s = document.getSelection();
+      if (!s || s.isCollapsed || !s.rangeCount) return;
+      const ae = document.activeElement;
+      if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && typeof ae.selectionStart === 'number' && s.toString() === ae.value.substring(ae.selectionStart, ae.selectionEnd)) return;
+      if (!inField(s.getRangeAt(0).commonAncestorContainer)) s.removeAllRanges();
+    } catch (e) {}
+  });
+})();

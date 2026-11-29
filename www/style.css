@@ -537,8 +537,9 @@ details[open] .bub.chv .ic{transform:rotate(90deg)}
 .dates.stk .dv .dl{flex:0 0 100%}
 
 /* منع تحديد النص وقائمة النسخ عند الضغط المزدوج، مع إبقاء حقول الكتابة قابلة للتحديد */
-html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+*,*::before,*::after{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea{-webkit-user-select:text;user-select:text}
+.jrow.j3 .jm.jmx{background:var(--card2);color:var(--mut);font-weight:600}
 
 /* رسم الرصيد: علامات ولمس للمعاينة */
 .bal .bseg{margin-bottom:10px}
