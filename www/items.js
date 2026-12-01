@@ -73,7 +73,9 @@
   $('jView').onclick = e => { const b = e.target.closest('button'); if (!b) return; jv = b.dataset.v === 'stats' ? 'stats' : 'list'; render(); };
 
   function dayCards(list, have, limit) {
-    const wp = wageParts(), wm = wp.tot, days = {};
+    const wp = wageParts(), wm = wp.tot, days = {}, rw = { a: new Map(), n: new Map() };
+    allItems().forEach(i => { if (i.type === 'work' && i.remote) rw.a.set(i.id, i.amount); });
+    allJobs().forEach(j => { if (j.remote && j.rid && rw.a.has(j.rid)) rw.n.set(j.rid, (rw.n.get(j.rid) || 0) + 1); });
     list.forEach(j => (days[j.date] = days[j.date] || []).push(j));
     const keys = Object.keys(days).sort().reverse(), shown = limit ? keys.slice(0, limit) : keys;
     return { more: keys.length > shown.length, html: shown.map(d => {
@@ -84,17 +86,16 @@
       if (wage > 0) cells.push(cell('الأجر', money(wage)));
       if (shopL.length) cells.push(cell('العناصر', money(shop), true));
       if (ratioOk) cells.push(cell('النسبة', num(Math.round(shop / wage * 10) / 10) + '×'));
-      const sub = remW > 0 ? '<i>' + (wage - remW > 0 ? num(round2(wage - remW)) + ' ساعات + ' + num(remW) + ' عن بعد' : 'عن بعد') + '</i>' : '';
+      const sub = remW > 0 ? '<i>' + (wage - remW > 0 ? '<span class="nw">' + num(round2(wage - remW)) + ' ساعات +</span> <span class="nw">' + num(remW) + ' عن بعد</span>' : 'عن بعد') + '</i>' : '';
       const tiles3 = '<div class="jw"><small>الأجر</small><b>' + (wage > 0 ? money(wage) : '—') + '</b>' + sub + '</div><div class="jhl"><small>العناصر</small><b>' + money(shop + rem) + '</b></div><div class="jr"><small>النسبة</small><b>' + (ratioOk ? num(Math.round((shop + rem) / wage * 10) / 10) + '×' : '—') + '</b></div>';
-      const row3 = j => {
-        const mk = [];
-        if (j.remote) mk.push('عن بعد');
-        if (j.remote && !settled(j, have)) mk.push('غير محسوبة');
-        return '<button class="jrow j3" type="button" data-id="' + j.id + '"><span class="jn"><b><bdi>' + esc(j.dev) + '</bdi></b></span><span class="jch">' + splitPr(j.pr).map(x => '<span class="jm">' + esc(x) + '</span>').join('') + mk.map(x => '<span class="jm jmx">' + x + '</span>').join('') + '</span><span class="jp num">' + money(j.amt) + '</span></button>';
+      const row2 = j => {
+        const ty = splitPr(j.pr).map(esc).join(' · '), un = j.remote && !settled(j, have);
+        const sub = (j.remote ? '<svg class="ic" aria-label="عن بعد"><use href="#i-home"/></svg>' : '') + (ty ? '<span class="jty">' + ty + '</span>' : '') + (un ? '<s>غير محسوبة</s>' : '');
+        const w = j.remote && j.rid ? rw.a.get(j.rid) : undefined;
+        return '<button class="jrow j2" type="button" data-id="' + j.id + '"><span class="jn"><b><bdi>' + esc(j.dev) + '</bdi></b>' + (sub ? '<em>' + sub + '</em>' : '') + '</span><span class="jp num"><b>' + money(j.amt) + '</b>' + (w !== undefined ? '<small>' + (rw.n.get(j.rid) > 1 ? 'ضمن أجرة ' : 'أجرة ') + money(w) + '</small>' : '') + '</span></button>';
       };
       return '<div class="jcard"><div class="jh"><b>' + fmtDay(d) + '</b></div><div class="jk' + (grid ? ' jk3' : '') + '">' + (grid ? tiles3 : cells.join('')) + '</div>' +
-        g.map(j => grid ? row3(j) : '<button class="jrow" type="button" data-id="' + j.id + '"><span class="jt"><b><bdi>' + esc(j.dev) + '</bdi></b>' + (j.pr ? '<span class="jm">' + esc(j.pr) + '</span>' : '') +
-          '</span><span class="jp num">' + money(j.amt) + '</span></button>').join('') + '</div>';
+        g.map(row2).join('') + '</div>';
     }).join('') };
   }
   function batchLines(have) {
@@ -301,8 +302,8 @@
     if (isNaN(a) || a <= 0) return toast('أدخل أجرة العمل عن بعد');
     if (!date) return toast('أدخل التاريخ');
     const have = ids(); let id = Date.now(); while (have.has(id)) id++;
-    // ملاحظة السجل: «عنصر : جهاز مشكلة , جهاز مشكلة» (تُقصّ عند الطول الكبير)
-    let note = 'عنصر : ' + state.jobs.filter(j => remSel.has(j.id)).sort((x, y) => x.date.localeCompare(y.date) || x.t - y.t || x.id - y.id)
+    // ملاحظة السجل: «جهاز مشكلة , جهاز مشكلة» (تُقصّ عند الطول الكبير)
+    let note = state.jobs.filter(j => remSel.has(j.id)).sort((x, y) => x.date.localeCompare(y.date) || x.t - y.t || x.id - y.id)
       .map(j => (j.dev + ' ' + splitPr(j.pr).join(' + ')).trim()).join(' , ');
     if (note.length > 150) { const c = note.lastIndexOf(' , ', 146); note = (c > 20 ? note.slice(0, c) : note.slice(0, 146).trimEnd()) + ' …'; }
     state.items = [...state.items, { id, type: 'work', date, note, remote: true, mins: 0, amount: a }];

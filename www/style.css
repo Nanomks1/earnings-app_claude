@@ -133,7 +133,7 @@ h1{font-size:calc(22px*var(--fs,1));margin:0;font-weight:800}
 .rem{background:var(--card);border:1px solid var(--pri)!important;color:var(--text)}
 .rem .ic{color:var(--pritx)}
 .adv{background:var(--card);border:1px solid var(--neg)!important;color:var(--neg)}
-dialog{border:0;padding:8px 18px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:480px;max-height:92vh;overflow:auto;background:var(--card);color:var(--text);margin:auto 0 0;border-radius:24px 24px 0 0;animation:up .25s ease-out}
+dialog{border:0;padding:8px 18px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:480px;max-height:92vh;overflow:auto;overscroll-behavior:contain;background:var(--card);color:var(--text);margin:auto 0 0;border-radius:24px 24px 0 0;animation:up .25s ease-out}
 @media (min-width:520px){dialog{margin:auto;border-radius:24px}}
 dialog::before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:var(--bd);margin:4px auto 12px}
 dialog::backdrop{background:rgba(0,0,0,.5);animation:fd .25s}
@@ -294,10 +294,10 @@ dialog:not([open])::backdrop{opacity:0}
 .jm{display:inline-block;padding:1px 9px;border-radius:8px;background:var(--tint);color:var(--pritx);font-size:calc(12.5px*var(--fs,1));font-weight:700}
 .jp{font-weight:800;direction:ltr;white-space:nowrap}
 .jmore{height:44px;border-radius:14px;border:1px solid var(--bd);background:var(--card2);font-weight:600}
-.sug{display:flex;gap:6px;overflow-x:auto;padding:6px 0 0;scrollbar-width:none}
+.sug{display:flex;gap:6px;overflow-x:auto;padding:6px 0;margin-bottom:-6px;scrollbar-width:none}
 .sug::-webkit-scrollbar{display:none}
 .sug:empty{display:none}
-.sg{flex:none;height:32px;padding:0 12px;border-radius:16px;border:1px solid var(--bd);background:var(--card2);color:var(--text);font-size:calc(13px*var(--fs,1));white-space:nowrap}
+.sg{position:relative;flex:none;height:32px;padding:0 12px;border-radius:16px;border:1px solid var(--bd);background:var(--card2);color:var(--text);font-size:calc(13px*var(--fs,1));white-space:nowrap}
 .mh{font-size:calc(13px*var(--fs,1));font-weight:700;margin:12px 0 2px}
 .mrow{display:flex;align-items:center;gap:8px;min-height:40px;border-bottom:1px solid var(--bd);font-size:calc(14px*var(--fs,1))}
 .mrow:last-of-type{border-bottom:0}
@@ -306,10 +306,11 @@ dialog:not([open])::backdrop{opacity:0}
 .mrow button{width:36px;height:36px;border:0;background:none;color:var(--mut);font-size:18px;line-height:1}
 .mlink{display:block;width:100%;height:44px;margin-top:8px;border:0;background:none;color:var(--pritx);font-weight:600}
 #jListWrap,#jStats{display:flex;flex-direction:column;gap:10px}
-.jk{display:flex;gap:6px;padding:0 10px 10px}
-.jk>div{flex:1;min-width:0;background:var(--card2);border-radius:12px;padding:6px 4px;text-align:center}
-.jk small{display:block;font-size:calc(11.5px*var(--fs,1));color:var(--mut)}
-.jk b{display:block;font-size:calc(14.5px*var(--fs,1));direction:ltr;white-space:nowrap}
+.jk{display:flex;padding:0 14px 10px}
+.jk>div{flex:1;min-width:0;padding:2px 8px;border-inline-start:1px solid var(--bd);text-align:right}
+.jk>div:first-child{border-inline-start:0;padding-inline-start:0}
+.jk small{display:block;font-size:calc(12px*var(--fs,1));color:var(--mut)}
+.jk b{display:block;font-size:calc(16px*var(--fs,1));direction:ltr;white-space:nowrap;text-align:right}
 .jk .jhl b{color:var(--pritx)}
 .jx{color:var(--mut);font-size:calc(12.5px*var(--fs,1))}
 .jlast{display:block;margin-top:4px;padding:2px 0;border:0;background:none;color:var(--pritx);font-size:calc(12.5px*var(--fs,1));font-weight:700}
@@ -421,6 +422,8 @@ details[open] .bub.chv .ic{transform:rotate(90deg)}
 .total .trow{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .pchip{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.18);color:var(--onpri);font-weight:600;font-size:calc(12.5px*var(--fs,1));white-space:nowrap}
 .pchip .ic{width:16px;height:16px;color:inherit}
+.sg::after,.pchip::after{content:"";position:absolute;inset:-6px 0}
+.pchip{position:relative}
 .pchip:active{background:rgba(255,255,255,.3)}
 
 /* إحصاءات العناصر: بطاقة مقارنة بالأجر وبطاقة حسب النوع */
@@ -477,20 +480,20 @@ details[open] .bub.chv .ic{transform:rotate(90deg)}
 .jg.hero .rt{margin-top:8px;font-size:calc(13px*var(--fs,1));text-align:start}
 .jgrid .jg:not(.hero){text-align:center;padding:10px 4px}
 .jgrid .jg:not(.hero) b{text-align:center}
-.jh{padding:10px 20px 8px}
-.jk3{display:grid;grid-template-columns:minmax(0,1fr) 110px 48px;column-gap:6px;padding:0 12px 12px}
-.jk3>div{display:grid;grid-template-rows:16px 22px;row-gap:2px;padding:7px 8px}
-.jk3 small{line-height:16px;white-space:nowrap}
-.jk3 b{line-height:22px}
-.jk3 .jw,.jk3 .jw b{text-align:right}
-.jk3 .jr{padding:7px 2px}
-.jk3 .jw i{font-style:normal;font-size:calc(11px*var(--fs,1));line-height:14px;color:var(--pritx);direction:rtl;text-align:right}
-.jrow.j3{display:grid;grid-template-columns:minmax(0,1fr) 110px 48px;column-gap:6px;padding:6px 12px}
-.jrow.j3>*{padding:0 8px}
-.jrow.j3 .jn{text-align:start;font-size:calc(14px*var(--fs,1));overflow-wrap:anywhere;padding-inline-end:2px}
-.jrow.j3 .jm{text-align:center}
-.jrow.j3 .jch{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:0}
-.jrow.j3 .jp{text-align:center;padding:0;font-size:calc(14px*var(--fs,1))}
+.jh{padding:12px 14px 8px}
+.jk3{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,.7fr)}
+.nw{white-space:nowrap}
+.jk i{display:block;font-style:normal;font-size:calc(11px*var(--fs,1));line-height:14px;color:var(--pritx);text-wrap:balance;direction:rtl;text-align:right}
+.jrow.j2{min-height:54px;padding:8px 14px}
+.jrow.j2 .jn{flex:1;min-width:0;line-height:1.4;text-align:start;overflow-wrap:anywhere}
+.jrow.j2 .jn b{font-weight:700;font-size:calc(15px*var(--fs,1))}
+.jrow.j2 .jn em{display:flex;align-items:center;gap:5px;min-width:0;margin-top:1px;font-style:normal;font-weight:600;font-size:calc(12px*var(--fs,1));color:var(--pritx);white-space:nowrap}
+.jrow.j2 .jn em .ic{width:14px;height:14px;flex:none}
+.jrow.j2 .jty{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.jrow.j2 .jn em s{text-decoration:none;color:var(--mut);font-weight:400}
+.jrow.j2 .jp{flex:none;text-align:center}
+.jrow.j2 .jp b{display:block;font-weight:800;font-size:calc(15px*var(--fs,1))}
+.jrow.j2 .jp small{display:block;font-size:calc(11px*var(--fs,1));font-weight:600;color:var(--pos);white-space:nowrap}
 
 /* العناصر: الدفعات السابقة المطوية */
 #jobs>#jScope{margin-top:-2px}
@@ -540,7 +543,6 @@ details[open] .bub.chv .ic{transform:rotate(90deg)}
 /* منع تحديد النص وقائمة النسخ عند الضغط المزدوج، مع إبقاء حقول الكتابة قابلة للتحديد */
 *,*::before,*::after{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea{-webkit-user-select:text;user-select:text}
-.jrow.j3 .jm.jmx{background:var(--card2);color:var(--mut);font-weight:600}
 
 /* رسم الرصيد: علامات ولمس للمعاينة */
 .bal .bseg{margin-bottom:10px}

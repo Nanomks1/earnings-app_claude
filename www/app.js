@@ -131,6 +131,7 @@ let fq = '', ft = 'all', fT;
 const nz = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
 const kind = i => i.type === 'adv' ? 'adv' : i.remote ? 'remote' : 'work';
 const isFlt = () => !!fq || ft !== 'all';
+const noteTx = n => String(n || '').replace(/^\s*عنصر\s*:\s*/, '');
 const match = i => (ft === 'all' || kind(i) === ft) && (!fq || nz(i.note).includes(fq));
 
 const $ = id => document.getElementById(id);
@@ -315,7 +316,7 @@ function itemRow(i) {
   const t = !neg && !i.remote && i.start && i.end ? ` <span class="tpill">${i.start} – ${i.end}</span>` : '';
   const sub = neg ? 'كريدي' : i.remote ? 'عن بعد' : fmtDur(i.mins) + (i.brk ? ' (استراحة ' + i.brk + ' د)' : '');
   return `<button class="item" data-id="${i.id}"><span class="bub ${neg ? 'neg' : ''}">${ic(neg ? 'minus' : i.remote ? 'home' : 'clock')}</span>
-    <div><div class="d">${fmtDay(i.date)}${t}</div><div class="m">${sub}${i.note ? ' • ' + esc(i.note) : ''}</div></div>
+    <div><div class="d">${fmtDay(i.date)}${t}</div><div class="m">${sub}${noteTx(i.note) ? ' • ' + esc(noteTx(i.note)) : ''}</div></div>
     <div class="amt num ${neg ? 'n' : 'p'}">${neg ? '−' : ''}${money(i.amount)}</div></button>`;
 }
 function emptyBox(icon, text) { return `<div class="empty"><span class="bub">${ic(icon)}</span><div>${text}</div></div>`; }
@@ -536,7 +537,7 @@ const paysSorted = a => [...pays(a)].sort((x, y) => (x.d || '').localeCompare(y.
 function payLines(a) { const ps = paysSorted(a); return ps.length > 1 ? ps.map(p => '💵 ' + fmtShort(p.d) + ': ' + money(p.a) + (p.n ? ' • ' + clean(p.n) : '')) : []; }
 // أسطر أيام الدفعة تُبنى عند فتح الدفعة فقط (أخف عند كثرة الدفعات)
 const arcLines = a => [...a.items].sort((x, y) => x.date.localeCompare(y.date)).map(i =>
-  `${fmtShort(i.date)}: ${i.type === 'work' ? (i.remote ? 'عن بعد = ' : fmtDur(i.mins) + ' = ') + money(i.amount) : 'كريدي ' + signed(-i.amount)}${i.note ? ' • ' + esc(i.note) : ''}`).join('<br>');
+  `${fmtShort(i.date)}: ${i.type === 'work' ? (i.remote ? 'عن بعد = ' : fmtDur(i.mins) + ' = ') + money(i.amount) : 'كريدي ' + signed(-i.amount)}${noteTx(i.note) ? ' • ' + esc(noteTx(i.note)) : ''}`).join('<br>');
 function renderArchive() {
   if (isFlt()) {
     const m = state.archive.flatMap(a => a.items).filter(match).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
@@ -602,7 +603,7 @@ function totalsBlock(c, hideNet) {
 }
 // بند واحد = سطر واحد: أيقونة، المبلغ بخط عريض، ثم التفاصيل
 function itemLine(i) {
-  const n = i.note ? ' • ' + clean(i.note) : '';
+  const n = noteTx(i.note) ? ' • ' + clean(noteTx(i.note)) : '';
   if (i.type !== 'work') return '🔻 ' + bold(ltr(signedP(-i.amount))) + ' • كريدي' + n;
   if (i.remote) return '🏠 ' + bold(ltr(moneyP(i.amount))) + ' • عن بعد' + n;
   return '💰 ' + bold(ltr(moneyP(i.amount))) + ' • ' + (i.start && i.end ? ltr(i.start + ' – ' + i.end) + ' • ' : '') + durS(i.mins) + n;
@@ -1111,7 +1112,7 @@ function reportPages(cfg) {
   if (cfg.detail) {
     if (y + HH + RH * 2 > H - 100) newPage(false); else head();
     items.forEach((i, k) => {
-      const nt = i.note ? clean(i.note) : '', rh = nt ? RH + 34 : RH; // الملاحظة سطر صغير تحت الصف
+      const nt = i.note ? clean(noteTx(i.note)) : '', rh = nt ? RH + 34 : RH; // الملاحظة سطر صغير تحت الصف
       if (y + rh > H - 100) newPage(false);
       const wk = i.type === 'work' && !i.remote, d = dt(i.date).toLocaleDateString('ar-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
       if (k % 2) { x.fillStyle = P.ZB; x.fillRect(M, y, W - 2 * M, rh); }
