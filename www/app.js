@@ -586,7 +586,7 @@ function renderArchive() {
     const payRows = ps.map(p => `<div class="kv" style="align-items:center;padding:0 0 0 0"><span>${fmtShort(p.d)}${p.n ? ' • ' + esc(p.n) : ''}</span><span style="display:flex;align-items:center;gap:6px"><b>${money(p.a)}</b><button class="pe" type="button" data-id="${a.id}" data-p="${p.id}" aria-label="تعديل الدفعة" style="background:none;border:0;color:var(--mut);width:36px;height:36px;display:grid;place-items:center">${ic('edit')}</button></span></div>`).join('');
     return `<details class="card"><summary><span class="bub chv">${ic('chev')}</span><div><b>${fmtShort(a.paidAt)}</b><small>${range}</small><small>${badge}</small></div><b class="num${Number(a.received) ? '' : ' zero'}" style="direction:ltr">${money(a.received)}</b></summary>
       <div class="lines">
-        <div class="ptb"><button type="button" class="ap1" data-id="${a.id}">${ic('plus')}إضافة دفعة</button><button type="button" class="sh1" data-id="${a.id}" aria-label="مشاركة هذه الدفعة">${ic('share')}</button></div>
+        <div class="ptb"><button type="button" class="ap1" data-id="${a.id}">${ic('plus')}إضافة دفعة</button><button type="button" class="sh1" data-id="${a.id}">${ic('share')}مشاركة هذه الدفعة</button></div>
         <div class="kv"><span>أيام العمل</span><b>${a.days}</b></div>
         <div class="kv"><span>مجموع الساعات</span><b>${fmtHM(a.mins)}</b></div>
         <div class="kv"><span>الأجور</span><b>${money(a.work)}</b></div>
