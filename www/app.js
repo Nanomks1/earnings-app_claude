@@ -586,6 +586,7 @@ function renderArchive() {
     const payRows = ps.map(p => `<div class="kv" style="align-items:center;padding:0 0 0 0"><span>${fmtShort(p.d)}${p.n ? ' • ' + esc(p.n) : ''}</span><span style="display:flex;align-items:center;gap:6px"><b>${money(p.a)}</b><button class="pe" type="button" data-id="${a.id}" data-p="${p.id}" aria-label="تعديل الدفعة" style="background:none;border:0;color:var(--mut);width:36px;height:36px;display:grid;place-items:center">${ic('edit')}</button></span></div>`).join('');
     return `<details class="card"><summary><span class="bub chv">${ic('chev')}</span><div><b>${fmtShort(a.paidAt)}</b><small>${range}</small><small>${badge}</small></div><b class="num${Number(a.received) ? '' : ' zero'}" style="direction:ltr">${money(a.received)}</b></summary>
       <div class="lines">
+        <div class="ptb"><button type="button" class="ap1" data-id="${a.id}">${ic('plus')}إضافة دفعة</button><button type="button" class="sh1" data-id="${a.id}" aria-label="مشاركة هذه الدفعة">${ic('share')}</button></div>
         <div class="kv"><span>أيام العمل</span><b>${a.days}</b></div>
         <div class="kv"><span>مجموع الساعات</span><b>${fmtHM(a.mins)}</b></div>
         <div class="kv"><span>الأجور</span><b>${money(a.work)}</b></div>
@@ -597,7 +598,6 @@ function renderArchive() {
         ${a.adj ? `<div class="kv"><span>تسوية من دفعة سابقة</span><b>${signed(a.adj)}</b></div>` : ''}
         ${rem ? `<div class="kv"><span>${remKind(a) !== 'last' ? REM_LBL[remKind(a)] : rem > 0 ? 'بقي لك (رُحِّل)' : 'زيادة (خُصمت لاحقًا)'}</span><b>${signed(rem)}</b></div>` : ''}
         ${a.items.length ? '<div style="margin-top:8px" data-lz="' + a.id + '"></div>' : ''}
-        <div style="display:flex;gap:8px;margin-top:12px"><button class="pay ap1" data-id="${a.id}" style="flex:0 0 auto;width:auto;margin:0;height:42px;padding:0 16px;white-space:nowrap;font-size:calc(14px*var(--fs,1))">${ic('plus')}إضافة دفعة</button><button class="pay sh1" data-id="${a.id}" style="flex:1 1 auto;width:auto;margin:0;height:42px;padding:0 12px;white-space:nowrap;font-size:calc(14px*var(--fs,1))">${ic('share')}مشاركة هذه الدفعة</button></div>
       </div></details>`;
   }).join('') + `<button class="pay" style="margin:6px 0 0;width:100%" id="undoPay">${ic('restore')}التراجع عن آخر دفعة</button>`
     : emptyBox('archive', 'لا توجد دفعات سابقة بعد.<br>عند استلام دفعة تظهر هنا.');

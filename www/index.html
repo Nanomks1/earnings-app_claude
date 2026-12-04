@@ -452,9 +452,9 @@
 </div>
 
 <dialog id="jobDlg">
-  <h2 id="jobTitle">عنصر جديد</h2>
+  <div class="jhead"><h2 id="jobTitle">عنصر جديد</h2><div class="jhb"><button id="jCancel" type="button">إلغاء</button><button class="ok" id="jSave" type="button">حفظ</button></div></div>
   <label for="jDev" style="margin-top:4px">الجهاز</label>
-  <input type="text" id="jDev" placeholder="مثال: Samsung A12" autocomplete="off" maxlength="80">
+  <input type="text" id="jDev" autofocus placeholder="مثال: Samsung A12" autocomplete="off" maxlength="80">
   <div class="sug" id="jDevSug"></div>
   <label for="jPr">المشكلة</label>
   <input type="text" id="jPr" placeholder="مثال: فك حساب" autocomplete="off" maxlength="160">
@@ -470,11 +470,7 @@
   </div>
   <div class="jwn" id="jSetNote" hidden></div>
   <button type="button" class="jmore" id="jSaveMore">حفظ وإضافة آخر</button>
-  <div class="acts">
-    <button class="del" id="jDel" type="button">حذف</button>
-    <button id="jCancel" type="button">إلغاء</button>
-    <button class="ok" id="jSave" type="button">حفظ</button>
-  </div>
+  <button type="button" class="jmore jdel" id="jDel">حذف العنصر</button>
 </dialog>
 
 <dialog id="jRemDlg">
