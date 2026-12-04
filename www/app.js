@@ -209,6 +209,39 @@ function undoBar(msg, fn) {
 }
 $('undoBtn').onclick = () => { const f = $('undoBar')._fn; hideUndo(); if (f) f(); };
 
+// سحب الإشعار (أفقيًا أو للأسفل) لإزالته؛ سحب شريط التراجع يخفيه دون تنفيذ التراجع
+function swipeOff(el, done) {
+  let sx = 0, sy = 0, dx = 0, dy = 0, on = false;
+  const reset = () => { el.style.transition = el.style.transform = el.style.opacity = ''; };
+  el.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    sx = e.clientX; sy = e.clientY; dx = dy = 0; on = true;
+    try { el.setPointerCapture(e.pointerId); } catch (x) {}
+    el.style.transition = 'none';
+  });
+  el.addEventListener('pointermove', e => {
+    if (!on) return;
+    dx = e.clientX - sx; dy = Math.max(0, e.clientY - sy);
+    el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    el.style.opacity = String(1 - Math.min(1, Math.max(Math.abs(dx) / 260, dy / 120)));
+  });
+  const end = () => {
+    if (!on) return; on = false;
+    if (Math.abs(dx) > 70 || dy > 40) {
+      el.style.transition = 'transform .18s,opacity .18s';
+      el.style.transform = Math.abs(dx) > 70 ? 'translate(' + (dx > 0 ? '110%' : '-110%') + ',0)' : 'translate(0,60px)';
+      el.style.opacity = '0';
+      setTimeout(() => { done(); reset(); }, 190);
+    } else { el.style.transition = 'transform .15s,opacity .15s'; el.style.transform = el.style.opacity = ''; setTimeout(reset, 160); }
+  };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+}
+swipeOff($('undoBar'), hideUndo);
+swipeOff($('toast'), () => {
+  const e = $('toast'); e.classList.remove('on'); clearTimeout(toast.t); clearTimeout(toast.h);
+  try { if (e.hidePopover) e.hidePopover(); } catch (x) {}
+});
+
 function savePrefs() { // حفظ التفضيلات مع الحالة (فتدخل النسخة الاحتياطية)
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
   if (state.auto) { clearTimeout(bkTimer); bkTimer = setTimeout(autoBackup, 800); }

@@ -233,6 +233,25 @@
   $('jDev').oninput = () => fillSug('d');
   $('jPr').oninput = () => fillSug('p');
 
+  // ملاحظة سجل «عن بعد»: «جهاز مشكلة , جهاز مشكلة» (تُقصّ عند الطول الكبير)
+  function remNote(list) {
+    let note = list.slice().sort((x, y) => x.date.localeCompare(y.date) || x.t - y.t || x.id - y.id)
+      .map(j => (j.dev + ' ' + splitPr(j.pr).join(' + ')).trim()).join(' , ');
+    if (note.length > 150) { const c = note.lastIndexOf(' , ', 146); note = (c > 20 ? note.slice(0, c) : note.slice(0, 146).trimEnd()) + ' …'; }
+    return note;
+  }
+  // سجل «عن بعد» موجود لنفس اليوم (أُنشئ من عناصر) لإضافة الأجرة إليه
+  const remTarget = date => state.items.filter(i => i.type === 'work' && i.remote && !i.mins && i.date === date && state.jobs.some(j => j.rid === i.id)).sort((a, b) => b.id - a.id)[0];
+  const wageOk = () => { if ($('jRemote').checked === false) return false; if (!editId) return true; const j = (findJ(editId) || {}).j; return !!j && !settled(j, ids()); };
+  function updWage() {
+    const ok = wageOk(), on = ok && $('jWageOn').checked;
+    $('jWageBox').hidden = !ok; $('jWageF').hidden = !on;
+    if (!on) return;
+    const w = parseFloat($('jWage').value), t = remTarget($('jDate').value);
+    $('jWageNote').textContent = t
+      ? 'يُضاف إلى سجل «عن بعد» لهذا اليوم (الحالي ' + num(t.amount) + (w > 0 ? '، المجموع بعد الحفظ ' + num(round2(t.amount + w)) : '') + ')'
+      : 'سيُنشأ سجل «عن بعد» لهذا اليوم.';
+  }
   // ---------- نافذة الإدخال ----------
   function openDlg(id) {
     const j = id ? (findJ(id) || {}).j : null;
@@ -242,24 +261,40 @@
     $('jDev').value = j ? j.dev : ''; $('jPr').value = j ? j.pr : ''; $('jAmt').value = j && j.amt ? j.amt : '';
     $('jDate').value = j ? j.date : defDate(); $('jRemote').checked = !!(j && j.remote);
     $('jDel').hidden = !j;
+    $('jWageOn').checked = false; $('jWage').value = ''; updWage();
     fillSug('d'); fillSug('p');
     $('jobDlg').showModal();
     if (!j) setTimeout(() => { try { $('jDev').focus(); } catch (e) {} }, 60);
   }
   $('addJob').onclick = () => openDlg(0);
   $('jCancel').onclick = () => $('jobDlg').close();
+  $('jRemote').onchange = $('jWageOn').onchange = $('jDate').onchange = updWage;
+  $('jWage').oninput = $('jDate').oninput = updWage;
   function saveJob() {
     const dev = $('jDev').value.trim(), pr = splitPr($('jPr').value).join('، '), a = parseFloat($('jAmt').value), date = $('jDate').value;
     if (!dev) return toast('اكتب اسم الجهاز');
     if (!(a >= 0)) return toast('أدخل الثمن');
     if (!JOB_RE.test(date)) return toast('اختر التاريخ');
     const amt = round2(a), remote = $('jRemote').checked;
+    const wageOn = remote && wageOk() && $('jWageOn').checked, w = round2(parseFloat($('jWage').value));
+    if (wageOn && !(w > 0)) return toast('أدخل الأجرة');
+    let jb;
     if (editId) {
       const j = (findJ(editId) || {}).j;
-      if (j) { Object.assign(j, { dev, pr, amt, date, remote }); if (!remote) delete j.rid; }
+      if (j) { Object.assign(j, { dev, pr, amt, date, remote }); if (!remote) delete j.rid; jb = j; }
     } else {
       const id = allJobs().reduce((m, j) => Math.max(m, j.id + 1), Date.now());
-      state.jobs.push({ id, date, t: Date.now(), dev, pr, amt, remote });
+      jb = { id, date, t: Date.now(), dev, pr, amt, remote };
+      state.jobs.push(jb);
+    }
+    if (wageOn && jb) {
+      const t = remTarget(date);
+      if (t) { t.amount = round2(t.amount + w); jb.rid = t.id; t.note = remNote(state.jobs.filter(x => x.rid === t.id)); }
+      else {
+        const have = ids(); let id = Date.now(); while (have.has(id)) id++;
+        jb.rid = id;
+        state.items = [...state.items, { id, type: 'work', date, note: remNote([jb]), remote: true, mins: 0, amount: w }];
+      }
     }
     $('jobDlg').close(); save();
   }
@@ -302,10 +337,7 @@
     if (isNaN(a) || a <= 0) return toast('أدخل أجرة العمل عن بعد');
     if (!date) return toast('أدخل التاريخ');
     const have = ids(); let id = Date.now(); while (have.has(id)) id++;
-    // ملاحظة السجل: «جهاز مشكلة , جهاز مشكلة» (تُقصّ عند الطول الكبير)
-    let note = state.jobs.filter(j => remSel.has(j.id)).sort((x, y) => x.date.localeCompare(y.date) || x.t - y.t || x.id - y.id)
-      .map(j => (j.dev + ' ' + splitPr(j.pr).join(' + ')).trim()).join(' , ');
-    if (note.length > 150) { const c = note.lastIndexOf(' , ', 146); note = (c > 20 ? note.slice(0, c) : note.slice(0, 146).trimEnd()) + ' …'; }
+    const note = remNote(state.jobs.filter(j => remSel.has(j.id)));
     state.items = [...state.items, { id, type: 'work', date, note, remote: true, mins: 0, amount: a }];
     state.jobs.forEach(j => { if (remSel.has(j.id)) j.rid = id; });
     $('jRemDlg').close(); save();
