@@ -262,6 +262,9 @@
     $('jDate').value = j ? j.date : defDate(); $('jRemote').checked = !!(j && j.remote);
     $('jDel').hidden = !j;
     $('jWageOn').checked = false; $('jWage').value = ''; updWage();
+    $('jSaveMore').hidden = !!j;
+    const rec = j && j.rid ? allItems().find(i => i.id === j.rid) : null, sn = $('jSetNote');
+    sn.hidden = !rec; if (rec) sn.textContent = 'محسوب ضمن أجرة ' + money(rec.amount) + '، تعديله لا يغيّر الأجرة.';
     fillSug('d'); fillSug('p');
     $('jobDlg').showModal();
     if (!j) setTimeout(() => { try { $('jDev').focus(); } catch (e) {} }, 60);
@@ -270,15 +273,20 @@
   $('jCancel').onclick = () => $('jobDlg').close();
   $('jRemote').onchange = $('jWageOn').onchange = $('jDate').onchange = updWage;
   $('jWage').oninput = $('jDate').oninput = updWage;
-  function saveJob() {
+  let jBusy = false;
+  async function saveJob(more) { if (jBusy) return; jBusy = true; try { await saveJob1(more); } finally { jBusy = false; } }
+  async function saveJob1(more) {
     const dev = $('jDev').value.trim(), pr = splitPr($('jPr').value).join('، '), a = parseFloat($('jAmt').value), date = $('jDate').value;
     if (!dev) return toast('اكتب اسم الجهاز');
     if (!(a >= 0)) return toast('أدخل الثمن');
     if (!JOB_RE.test(date)) return toast('اختر التاريخ');
     const amt = round2(a), remote = $('jRemote').checked;
+    if (!editId && allJobs().some(j => j.date === date && k1(j.dev) === k1(dev) && prKey(j.pr) === prKey(pr) && j.amt === amt)) {
+      if (!(await ask('العنصر موجود', [dev, pr, num(amt)].filter(Boolean).join(' · ') + ' مسجّل في هذا اليوم. أضيفه مرة أخرى؟', { ok: 'أضف مرة أخرى', cancel: 'إلغاء' }))) return;
+    }
     const wageOn = remote && wageOk() && $('jWageOn').checked, w = round2(parseFloat($('jWage').value));
     if (wageOn && !(w > 0)) return toast('أدخل الأجرة');
-    let jb;
+    let jb, wmsg = '';
     if (editId) {
       const j = (findJ(editId) || {}).j;
       if (j) { Object.assign(j, { dev, pr, amt, date, remote }); if (!remote) delete j.rid; jb = j; }
@@ -289,16 +297,22 @@
     }
     if (wageOn && jb) {
       const t = remTarget(date);
-      if (t) { t.amount = round2(t.amount + w); jb.rid = t.id; t.note = remNote(state.jobs.filter(x => x.rid === t.id)); }
+      if (t) { t.amount = round2(t.amount + w); jb.rid = t.id; t.note = remNote(state.jobs.filter(x => x.rid === t.id)); wmsg = 'أُضيفت ' + num(w) + ' إلى أجرة عن بعد (المجموع ' + num(t.amount) + ')'; }
       else {
         const have = ids(); let id = Date.now(); while (have.has(id)) id++;
         jb.rid = id;
         state.items = [...state.items, { id, type: 'work', date, note: remNote([jb]), remote: true, mins: 0, amount: w }];
+        wmsg = 'سُجّلت أجرة عن بعد ' + num(w);
       }
     }
-    $('jobDlg').close(); save();
+    if (more) { $('jDev').value = ''; $('jPr').value = ''; $('jAmt').value = ''; $('jWageOn').checked = false; $('jWage').value = ''; }
+    else $('jobDlg').close();
+    save();
+    if (more) { updWage(); fillSug('d'); fillSug('p'); try { $('jDev').focus(); } catch (e) {} }
+    if (wmsg) toast(wmsg); else if (more) toast('حُفظ العنصر');
   }
-  $('jSave').onclick = saveJob;
+  $('jSave').onclick = () => saveJob(false);
+  $('jSaveMore').onclick = () => saveJob(true);
   $('jAmt').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveJob(); } };
   $('jDel').onclick = () => {
     const f = findJ(editId); if (!f) return;
